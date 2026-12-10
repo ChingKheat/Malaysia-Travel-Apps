@@ -9,7 +9,9 @@ import 'package:smart_travel_planner/features/assistant/widgets/assistant_typing
 import 'package:smart_travel_planner/shared/utils/demo_feedback.dart';
 
 class AssistantPage extends StatefulWidget {
-  const AssistantPage({super.key});
+  const AssistantPage({super.key, this.routeQuestion});
+
+  final String? routeQuestion;
 
   @override
   State<AssistantPage> createState() => _AssistantPageState();
@@ -18,6 +20,7 @@ class AssistantPage extends StatefulWidget {
 class _AssistantPageState extends State<AssistantPage> {
   final TravelAssistantService _service = TravelAssistantService();
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _textController = TextEditingController();
 
   final List<AssistantMessage> _messages = [];
   bool _isTyping = false;
@@ -25,6 +28,12 @@ class _AssistantPageState extends State<AssistantPage> {
   void initState() {
     super.initState();
     _loadInitialMessage();
+    final initial = widget.routeQuestion?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleSendMessage(initial);
+      });
+    }
   }
 
   void _loadInitialMessage() {
@@ -36,6 +45,7 @@ class _AssistantPageState extends State<AssistantPage> {
 
   @override
   void dispose() {
+    _textController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -50,6 +60,14 @@ class _AssistantPageState extends State<AssistantPage> {
         );
       }
     });
+  }
+
+  Future<void> _submitTypedMessage() async {
+    final text = _textController.text;
+    if (_service.validatePrompt(text) == null) {
+      _textController.clear();
+    }
+    await _handleSendMessage(text);
   }
 
   Future<void> _handleSendMessage(String text) async {
@@ -78,7 +96,10 @@ class _AssistantPageState extends State<AssistantPage> {
     _scrollToBottom();
 
     // Call service to get context-aware response
-    final response = await _service.askAssistant(text.trim());
+    final response = await _service.askAssistant(
+      text,
+      routeQuestion: widget.routeQuestion,
+    );
 
     if (!mounted) return;
 
@@ -253,34 +274,72 @@ class _AssistantPageState extends State<AssistantPage> {
                   ],
                 ),
                 const SizedBox(width: 4),
-                if (_messages.length > 1)
-                  Expanded(
-                    child: FilledButton.icon(
-                      icon: const Icon(Icons.chat_bubble_outline),
-                      label: Text(l.assistantChooseQuestion),
-                      onPressed: _isTyping
-                          ? null
-                          : () async {
-                              final selected =
-                                  await showModalBottomSheet<String>(
-                                    context: context,
-                                    backgroundColor: AppColors.nightCanvas,
-                                    showDragHandle: true,
-                                    builder: (sheet) => SafeArea(
-                                      child: SingleChildScrollView(
-                                        padding: const EdgeInsets.all(16),
-                                        child: choices(
-                                          (value) =>
-                                              Navigator.pop(sheet, value),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                              if (mounted && selected != null)
-                                await _handleSendMessage(selected);
-                            },
+                IconButton(
+                  tooltip: l.assistantChooseQuestion,
+                  icon: const Icon(Icons.chat_bubble_outline),
+                  color: AppColors.muted,
+                  onPressed: _isTyping
+                      ? null
+                      : () async {
+                          final selected = await showModalBottomSheet<String>(
+                            context: context,
+                            backgroundColor: AppColors.nightCanvas,
+                            showDragHandle: true,
+                            builder: (sheet) => SafeArea(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(16),
+                                child: choices(
+                                  (value) => Navigator.pop(sheet, value),
+                                ),
+                              ),
+                            ),
+                          );
+                          if (mounted && selected != null) {
+                            await _handleSendMessage(selected);
+                          }
+                        },
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: TextField(
+                    controller: _textController,
+                    enabled: !_isTyping,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _submitTypedMessage(),
+                    style: const TextStyle(color: AppColors.ink),
+                    decoration: InputDecoration(
+                      hintText: l.assistantGreeting,
+                      hintStyle: const TextStyle(color: AppColors.muted),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      filled: true,
+                      fillColor: AppColors.nightCanvas,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.line),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.line),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.primary),
+                      ),
                     ),
                   ),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  icon: const Icon(Icons.send_rounded),
+                  color: AppColors.primary,
+                  onPressed: _isTyping ? null : _submitTypedMessage,
+                ),
               ],
             ),
           ),

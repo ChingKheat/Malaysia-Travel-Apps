@@ -133,26 +133,35 @@ void main() {
     await tester.tap(find.text('我已了解'));
     await tester.pumpAndSettle();
 
-    // Tap Accept & Continue without checking agreement (shows inline warning)
-    await tester.tap(find.byKey(const ValueKey('onboarding-cta-button')));
+    final continueButton = find.byKey(const ValueKey('onboarding-cta-button'));
+    final agreementCard = find.byKey(const ValueKey('terms-agreement-card'));
+    expect(tester.widget<FilledButton>(continueButton).enabled, isFalse);
+    await tester.tap(continueButton);
     await tester.pumpAndSettle();
     expect(completed, isFalse);
-    expect(find.text('请同意条款与条件以继续'), findsOneWidget);
+    expect(OnboardingService.instance.termsAcceptedAt, isNull);
 
-    // Check agreement
-    await tester.ensureVisible(find.byKey(const ValueKey('terms-agreement-card')));
-    await tester.tap(find.byKey(const ValueKey('terms-agreement-card')));
+    await tester.ensureVisible(agreementCard);
+    await tester.tap(agreementCard);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(continueButton).enabled, isTrue);
+
+    await tester.tap(agreementCard);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(continueButton).enabled, isFalse);
+
+    await tester.tap(agreementCard);
     await tester.pumpAndSettle();
 
     // Tap Accept & Continue with agreement
-    await tester.tap(find.byKey(const ValueKey('onboarding-cta-button')));
+    await tester.tap(continueButton);
     await tester.pumpAndSettle();
     expect(completed, isTrue);
     expect(OnboardingService.instance.isCompleted, isTrue);
     expect(OnboardingService.instance.termsAcceptedAt, isNotNull);
   });
 
-  testWidgets('OnboardingSetupScreen manual location option sets default KL location and advances', (
+  testWidgets('Onboarding can continue without granting location permission', (
     WidgetTester tester,
   ) async {
     final controller = LanguageController(store: _TestMemoryLanguageStore());
@@ -171,14 +180,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('onboarding-cta-button')));
     await tester.pumpAndSettle();
 
-    // Tap manual browse
-    await tester.ensureVisible(find.byKey(const ValueKey('manual-location-button')));
-    await tester.tap(find.byKey(const ValueKey('manual-location-button')));
+    expect(find.byKey(const ValueKey('manual-location-button')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('onboarding-cta-button')));
     await tester.pumpAndSettle();
 
     expect(OnboardingService.instance.locationGranted, isFalse);
-    expect(LocationService().isUsingRealGps, isFalse);
-    expect(LocationService().currentAreaName, 'Kuala Lumpur City Centre');
     // Advances to Step 3
     expect(find.text('Welcome setup · Step 3 of 3'), findsOneWidget);
   });

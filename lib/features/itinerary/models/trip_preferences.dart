@@ -50,6 +50,7 @@ class TripPreferences {
   final String? travelMode;
   final int? transitPlanningMinutes;
   final TravelStop? departurePoint;
+  final bool returnToStartingPoint;
   final PlanningMode planningMode;
   final List<DestinationLeg> legs;
   final List<TransferEvent> transitions;
@@ -98,6 +99,7 @@ class TripPreferences {
     this.travelMode,
     this.transitPlanningMinutes,
     this.departurePoint,
+    this.returnToStartingPoint = false,
     this.travelerType = TravelerType.solo,
     this.paceCategory,
     this.dietaryPreference = DietaryPreference.unrestricted,
@@ -158,6 +160,7 @@ class TripPreferences {
     if (transitPlanningMinutes != null)
       'transit_planning_minutes': transitPlanningMinutes,
     if (departurePoint != null) 'departure_point': departurePoint!.toJson(),
+    if (returnToStartingPoint) 'return_to_starting_point': true,
     'planning_mode': planningMode.name,
     'auto_optimize_route_order': autoOptimizeRouteOrder,
     if (legs.isNotEmpty) 'legs': legs.map((l) => l.toJson()).toList(),
@@ -241,6 +244,7 @@ class TripPreferences {
               Map<String, dynamic>.from(json['departure_point'] as Map),
             )
           : null,
+      returnToStartingPoint: json['return_to_starting_point'] == true,
       transitPlanningMinutes: (json['transit_planning_minutes'] as num?)
           ?.toInt(),
       planningMode: parseEnum(PlanningMode.values, 'planning_mode') ??
@@ -276,6 +280,7 @@ class TripPreferences {
     String? budgetCategory,
     String? travelMode,
     TravelStop? departurePoint,
+    bool? returnToStartingPoint,
     TravelerType? travelerType,
     PaceCategory? paceCategory,
     DietaryPreference? dietaryPreference,
@@ -304,6 +309,8 @@ class TripPreferences {
       travelMode: travelMode ?? this.travelMode,
       transitPlanningMinutes: transitPlanningMinutes,
       departurePoint: departurePoint ?? this.departurePoint,
+      returnToStartingPoint:
+          returnToStartingPoint ?? this.returnToStartingPoint,
       travelerType: travelerType ?? this.travelerType,
       paceCategory: paceCategory ?? this.paceCategory,
       dietaryPreference: dietaryPreference ?? this.dietaryPreference,

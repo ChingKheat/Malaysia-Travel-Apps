@@ -124,24 +124,14 @@ class AssistantChatBubble extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        message.text,
-                        style: const TextStyle(
-                          color: AppColors.ink,
-                          fontSize: 13.5,
-                          height: 1.45,
-                        ),
-                      ),
+                      _FormattedMarkdownText(message.text),
                       // Weather card if present
                       if (message.weatherAlert != null)
                         AssistantWeatherCard(alert: message.weatherAlert!),
                       // Place suggestion cards if present
                       if (message.places.isNotEmpty)
                         ...message.places.map(
-                          (place) => AssistantPlaceCard(
-                            place: place,
-                            placeId: place.placeId,
-                          ),
+                          (place) => AssistantPlaceCard(place: place),
                         ),
                     ],
                   ),
@@ -193,5 +183,131 @@ class AssistantChatBubble extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _FormattedMarkdownText extends StatelessWidget {
+  const _FormattedMarkdownText(this.text);
+
+  final String text;
+
+  static const _baseStyle = TextStyle(
+    color: AppColors.ink,
+    fontSize: 13.5,
+    height: 1.45,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = text.split('\n');
+    final widgets = <Widget>[];
+    for (final rawLine in lines) {
+      final line = rawLine.trimRight();
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) {
+        widgets.add(const SizedBox(height: 6));
+        continue;
+      }
+      if (RegExp(r'^(-{3,}|\*{3,})$').hasMatch(trimmed)) {
+        widgets.add(const Divider(height: 16, color: AppColors.line));
+        continue;
+      }
+      final heading = RegExp(r'^(#{1,4})\s+(.*)$').firstMatch(trimmed);
+      if (heading != null) {
+        final level = heading.group(1)!.length;
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            child: Text.rich(
+              _inlineSpans(
+                heading.group(2)!,
+                _baseStyle.copyWith(
+                  fontSize: level <= 2 ? 15.5 : 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+      final bullet = RegExp(r'^([*-]|\d+\.)\s+(.*)$').firstMatch(trimmed);
+      if (bullet != null) {
+        final marker = bullet.group(1)!;
+        final displayMarker = (marker == '*' || marker == '-') ? '•' : marker;
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$displayMarker ',
+                  style: _baseStyle.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Expanded(
+                  child: Text.rich(_inlineSpans(bullet.group(2)!, _baseStyle)),
+                ),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text.rich(_inlineSpans(trimmed, _baseStyle)),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: widgets,
+    );
+  }
+
+  TextSpan _inlineSpans(String input, TextStyle style) {
+    final pattern = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`');
+    final spans = <InlineSpan>[];
+    var start = 0;
+    for (final match in pattern.allMatches(input)) {
+      if (match.start > start) {
+        spans.add(TextSpan(text: input.substring(start, match.start)));
+      }
+      if (match.group(1) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(1),
+            style: style.copyWith(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (match.group(2) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(2),
+            style: style.copyWith(fontStyle: FontStyle.italic),
+          ),
+        );
+      } else if (match.group(3) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(3),
+            style: style.copyWith(
+              fontFamily: 'monospace',
+              backgroundColor: AppColors.nightRaised,
+            ),
+          ),
+        );
+      }
+      start = match.end;
+    }
+    if (start < input.length) {
+      spans.add(TextSpan(text: input.substring(start)));
+    }
+    return TextSpan(style: style, children: spans);
   }
 }

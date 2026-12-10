@@ -213,6 +213,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get about => '简介';
 
   @override
+  String get placeDetailsTitle => '地点详情';
+
+  @override
+  String get placeDetailsAbout => '地点简介';
+
+  @override
+  String get placeDetailsCall => '致电';
+
+  @override
+  String get placeDetailsOpenMaps => '在地图中打开';
+
+  @override
   String get unavailable => '暂不可用';
 
   @override
@@ -3193,6 +3205,54 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planUseCurrentLocation => '使用当前位置';
 
   @override
+  String get planPickOnMap => '在地图上选择';
+
+  @override
+  String get planMapPickerHelp => '移动或点击地图，将图钉放在你的酒店或出发点。';
+
+  @override
+  String get planMapPickerDefaultName => '已选出发点';
+
+  @override
+  String get planConfirmStartingPoint => '确认出发点';
+
+  @override
+  String get planReturnToStartingPoint => '每天结束时返回出发点';
+
+  @override
+  String get planReturnToStartingPointHelp => '将返程计入每日预算和路线地图。';
+
+  @override
+  String planStartingPointFarWarning(String originState, String destination) {
+    return '该出发点位于$originState，距离$destination较远。建议选择$destination内的地点以获得更准确的每日路线。';
+  }
+
+  @override
+  String planStartingPointForCity(String city) {
+    return '$city出发点（可选）';
+  }
+
+  @override
+  String planChoosePlaceInState(String state) {
+    return '请选择位于$state内的地点。';
+  }
+
+  @override
+  String get travelSuggestedApps => '推荐应用与出行方式';
+
+  @override
+  String get travelOpenInGoogleMaps => '在 Google Maps 中打开路线';
+
+  @override
+  String get travelAskAiTips => '向 AI 咨询路线与费用建议';
+
+  @override
+  String get planSelectDestinationToSearch => '请先选择目的地以搜索实时地点，或在地图上选择。';
+
+  @override
+  String get planRetrySearch => '重试';
+
+  @override
   String get planCurrentLocation => '当前位置';
 
   @override
@@ -3220,10 +3280,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planBasics => '行程基本信息';
 
   @override
-  String get planWhoPace => '旅客与节奏';
-
-  @override
-  String get planBudgetDining => '预算与饮食';
+  String get planTravelPace => '旅行节奏';
 
   @override
   String get planHighlightsInterests => '必去景点与兴趣';
@@ -3245,7 +3302,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planVerifyHalal => '查看 JAKIM 认证目录';
 
   @override
-  String get planContinueWho => '继续：旅客与节奏';
+  String get planContinueTravelPace => '继续：旅行节奏';
 
   @override
   String get planTapToProceed => '点击下方继续下一步';
@@ -3272,7 +3329,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planContinueHours => '继续：每日游览时间';
 
   @override
-  String get planContinueBudget => '继续：预算与饮食';
+  String get planContinueBudget => '继续：预算';
 
   @override
   String get planLogisticsHelp => '添加时间和出发点，帮助规划每日行程。所有项目均可选填。';
@@ -3485,6 +3542,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get todayPlan => '今日计划';
+
+  @override
+  String get itineraryOpenTodaysPlan => '打开今日计划';
+
+  @override
+  String itineraryStopCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 站';
+  }
 
   @override
   String get todayPlanEndPrompt => '结束今天的行程？';
@@ -3959,4 +4028,74 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get scanPlacesAutoFilled => '已根据您扫描的地点自动填写目的地和兴趣。';
+
+  @override
+  String get planLeaveTitle => '离开行程规划？';
+
+  @override
+  String get planLeaveMessage => '您有尚未保存的行程选择。离开前要保留为草稿还是放弃？';
+
+  @override
+  String get planLeaveStay => '留下';
+
+  @override
+  String get planLeaveKeepDraft => '保留草稿并离开';
+
+  @override
+  String get planLeaveDiscard => '放弃并离开';
+
+  @override
+  String get multiCityBestForDays => '建议 4 天以上';
+
+  @override
+  String get multiCityShortTripTitle => '天数较少，仍要多城市游？';
+
+  @override
+  String multiCityShortTripMessage(int days) {
+    return '多城市行程建议安排 4 天以上。您当前选择了 $days 天，城市间交通可能会占用游玩时间。';
+  }
+
+  @override
+  String get multiCityChooseSingle => '选择单个州属';
+
+  @override
+  String get multiCityContinueAnyway => '继续多城市';
+
+  @override
+  String get coverPhotoCredit => '照片来源';
+
+  @override
+  String get coverChange => '更换封面';
+
+  @override
+  String get coverAutomatic => '使用自动封面';
+
+  @override
+  String get coverError => '无法保存封面。请选择小于 2 MB 的 JPEG、PNG 或 WebP 后重试。';
+
+  @override
+  String get coverCurrent => '当前行程';
+
+  @override
+  String get coverUpcoming => '即将出发';
+
+  @override
+  String get coverDrafts => '草稿';
+
+  @override
+  String get coverContinue => '继续行程';
+
+  @override
+  String get coverNoTrips => '此分类中暂无行程。';
+
+  @override
+  String get coverResume => '继续规划';
+
+  @override
+  String get coverMemories => '查看过往行程';
+
+  @override
+  String coverTripDays(int day, int total) {
+    return '第 $day 天，共 $total 天';
+  }
 }

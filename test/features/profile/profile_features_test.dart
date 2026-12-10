@@ -252,16 +252,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Your Saved Places'), findsOneWidget);
+    expect(find.text('Saved Places'), findsOneWidget);
     expect(find.text('Batu Caves'), findsOneWidget);
 
-    final removeBtn = find.byTooltip('Remove from saved').first;
-    await tester.ensureVisible(removeBtn);
-    await tester.tap(removeBtn);
+    final seeAll = find.text('See All (1)');
+    await tester.ensureVisible(seeAll);
+    await tester.tap(seeAll);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove selected'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batu Caves').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove selected'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Batu Caves'), findsNothing);
-    expect(find.text('No Saved Places Yet'), findsOneWidget);
+    expect(await wishlist.load(), isEmpty);
+    expect(find.text('Places you save will appear here.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

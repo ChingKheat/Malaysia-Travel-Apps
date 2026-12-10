@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:smart_travel_planner/core/config/supabase_config.dart';
 import 'package:smart_travel_planner/shared/models/travel_stop.dart';
 import '../utils/attraction_image_resolver.dart';
@@ -30,7 +32,7 @@ class AttractionDetailPage extends StatefulWidget {
 
   final Attraction attraction;
   final GooglePlacesService? placesService;
-  final bool Function(Attraction)? onToggleSaved;
+  final FutureOr<bool> Function(Attraction)? onToggleSaved;
   final bool isSaved;
   final ImageProvider<Object>? heroPhoto;
   final GooglePlaceDetails? initialDetails;
@@ -45,6 +47,7 @@ class _AttractionDetailPageState extends State<AttractionDetailPage> {
   Attraction? _overrideAttraction;
   Attraction get _attraction => _overrideAttraction ?? widget.attraction;
   late bool _saved;
+  bool _saving = false;
   GooglePlaceDetails? _details;
   bool _loading = false;
   String? _error;
@@ -171,14 +174,23 @@ class _AttractionDetailPageState extends State<AttractionDetailPage> {
         'query_place_id': ?a.googlePlaceId,
       });
 
-  void _toggleSave() {
-    final a = widget.attraction;
-    if (widget.onToggleSaved != null) {
-      if (widget.onToggleSaved!(a)) {
-        setState(() => _saved = !_saved);
-      }
-    } else {
+  Future<void> _toggleSave() async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      final changed =
+          await (widget.onToggleSaved?.call(widget.attraction) ?? true);
+      if (!mounted || !changed) return;
       setState(() => _saved = !_saved);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.profileSaveFailed)));
+      }
+      return;
+    } finally {
+      _saving = false;
     }
 
     if (widget.showSaveFeedback) {

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:image_picker/image_picker.dart';
 import 'package:smart_travel_planner/features/profile/services/profile_avatar_service.dart';
 
-import 'package:smart_travel_planner/features/itinerary/screens/my_trips_screen.dart';
+import 'package:smart_travel_planner/features/itinerary/screens/trip_selection_screen.dart';
 import 'package:smart_travel_planner/features/itinerary/screens/planner_page.dart';
 import 'package:smart_travel_planner/features/itinerary/services/supabase_itinerary_service.dart';
 import 'package:smart_travel_planner/features/profile/services/travel_footprint.dart';
@@ -98,8 +98,8 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
         builder: (_) => AttractionDetailPage(
           attraction: place,
           isSaved: true,
-          onToggleSaved: (p) {
-            PlaceWishlistStore(uid).toggle(p);
+          onToggleSaved: (p) async {
+            await PlaceWishlistStore(uid).toggle(p);
             return true;
           },
         ),
@@ -200,14 +200,16 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       return;
     }
     final navigator = Navigator.of(context);
+    final userId = _authService.currentUser?.uid ?? 'guest';
     await navigator.push(
       MaterialPageRoute<void>(
-        builder: (_) => MyTripsScreen(
-          onBackTap: () => navigator.pop(),
+        builder: (_) => TripSelectionScreen(
           onPlanTap: () => navigator.push(
             MaterialPageRoute<void>(
-              builder: (_) =>
-                  PlannerPage(onItineraryReady: () => navigator.pop()),
+              builder: (_) => PlannerPage(
+                userId: userId,
+                onItineraryReady: () => navigator.pop(),
+              ),
             ),
           ),
         ),

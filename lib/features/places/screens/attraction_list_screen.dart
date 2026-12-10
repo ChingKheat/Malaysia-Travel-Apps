@@ -14,18 +14,22 @@ import 'package:smart_travel_planner/shared/utils/demo_feedback.dart';
 final _coverGoogle = GooglePlacesService();
 
 /// Keep the offline image and error behavior identical across discovery cards.
-Widget _attractionCover(Attraction place) {
+Widget attractionCover(Attraction place, {bool compact = false}) {
   final asset = AttractionImageResolver.resolveAsset(place);
   final url = AttractionImageResolver.resolvePhotoUrl(place);
   final (_, icon, label) = ModernAttractionCard.getCategoryMeta(place.category);
-  Widget unavailable() => CategoryIllustration(category: label, icon: icon);
+  Widget unavailable() => compact
+      ? Center(child: Icon(icon, color: AppColors.muted))
+      : CategoryIllustration(category: label, icon: icon);
   if (asset != null) {
     return AttractionAssetImage(
       asset: asset,
       attraction: place,
       fallback: unavailable(),
       creditAlignment: Alignment.topLeft,
-      creditPadding: const EdgeInsets.fromLTRB(8, 56, 8, 0),
+      creditPadding: compact
+          ? const EdgeInsets.all(4)
+          : const EdgeInsets.fromLTRB(8, 56, 8, 0),
     );
   }
   if (place.googlePlaceId != null &&
@@ -38,7 +42,9 @@ Widget _attractionCover(Attraction place) {
       autoLoad: true,
       fill: true,
       showGoogleMapsAttribution: true,
-      attributionTop: 48,
+      compactAttribution: compact,
+      requestWidth: compact ? 240 : 800,
+      attributionTop: compact ? 4 : 48,
       fallback: unavailable(),
     );
   }
@@ -480,7 +486,7 @@ class HighlightAttractionCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _attractionCover(attraction),
+              attractionCover(attraction),
 
               // Top dark scrim for badges
               Positioned(
@@ -745,7 +751,7 @@ class ModernAttractionCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    _attractionCover(attraction),
+                    attractionCover(attraction),
 
                     // Top dark scrim for badges
                     Positioned(

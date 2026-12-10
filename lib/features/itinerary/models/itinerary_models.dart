@@ -236,6 +236,7 @@ class Itinerary {
   final DateTime createdAt;
   final List<DailySchedule> dailySchedules;
   final TripPreferences? preferences;
+  final String? coverChoice;
   final bool isDraft;
 
   const Itinerary({
@@ -248,6 +249,7 @@ class Itinerary {
     required this.createdAt,
     this.dailySchedules = const [],
     this.preferences,
+    this.coverChoice,
     this.isDraft = false,
   });
 
@@ -259,14 +261,12 @@ class Itinerary {
             .toList()
           ..sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
 
+    final prefs = Map<String, dynamic>.from(data['preferences'] as Map? ?? {});
+    final choice = prefs.remove('trip_cover');
     return Itinerary(
+      coverChoice: choice is String ? choice : null,
       isDraft: data['_local_draft'] == true,
-      preferences:
-          data['preferences'] is Map && (data['preferences'] as Map).isNotEmpty
-          ? TripPreferences.fromJson(
-              Map<String, dynamic>.from(data['preferences'] as Map),
-            )
-          : null,
+      preferences: prefs.isEmpty ? null : TripPreferences.fromJson(prefs),
       itineraryId: data['itinerary_id']?.toString() ?? '',
       userId: data['user_id']?.toString() ?? '',
       title: data['title']?.toString() ?? 'My Itinerary',
@@ -283,7 +283,10 @@ class Itinerary {
   Map<String, dynamic> toSupabaseMap() {
     return {
       if (itineraryId.isNotEmpty) 'itinerary_id': itineraryId,
-      'preferences': preferences?.toJson() ?? {},
+      'preferences': {
+        ...?preferences?.toJson(),
+        if (coverChoice != null) 'trip_cover': coverChoice,
+      },
       'user_id': userId,
       'title': title,
       'destination_state': destinationState,
@@ -295,7 +298,9 @@ class Itinerary {
 
   /// Converts to SavedTrip for backwards-compatible UI widgets
   SavedTrip toSavedTrip() {
-    final daysCount = dailySchedules.isEmpty ? 1 : dailySchedules.length;
+    final daysCount = dailySchedules.isEmpty
+        ? (preferences?.numberOfDays ?? 1).clamp(1, 365)
+        : dailySchedules.length;
     final totalStops = dailySchedules.fold<int>(
       0,
       (sum, day) => sum + day.stops.length,
@@ -304,7 +309,7 @@ class Itinerary {
     return SavedTrip(
       title: title,
       startsOn: dailySchedules.isEmpty
-          ? createdAt
+          ? preferences?.startDate
           : dailySchedules.first.scheduleDate,
       date:
           '${(dailySchedules.isEmpty ? createdAt : dailySchedules.first.scheduleDate).day} ${_monthName((dailySchedules.isEmpty ? createdAt : dailySchedules.first.scheduleDate).month)} ${(dailySchedules.isEmpty ? createdAt : dailySchedules.first.scheduleDate).year} ($daysCount Days)',

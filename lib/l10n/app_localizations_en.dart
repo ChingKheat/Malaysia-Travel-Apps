@@ -222,6 +222,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get about => 'About';
 
   @override
+  String get placeDetailsTitle => 'Place Details';
+
+  @override
+  String get placeDetailsAbout => 'About this place';
+
+  @override
+  String get placeDetailsCall => 'Call';
+
+  @override
+  String get placeDetailsOpenMaps => 'Open in Maps';
+
+  @override
   String get unavailable => 'Unavailable';
 
   @override
@@ -3309,6 +3321,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planUseCurrentLocation => 'Use current location';
 
   @override
+  String get planPickOnMap => 'Pick on map';
+
+  @override
+  String get planMapPickerHelp =>
+      'Move or tap the map to place the pin at your hotel or starting point.';
+
+  @override
+  String get planMapPickerDefaultName => 'Selected starting point';
+
+  @override
+  String get planConfirmStartingPoint => 'Confirm starting point';
+
+  @override
+  String get planReturnToStartingPoint =>
+      'Return to starting point at end of day';
+
+  @override
+  String get planReturnToStartingPointHelp =>
+      'Includes the return trip in your daily budget and route map.';
+
+  @override
+  String planStartingPointFarWarning(String originState, String destination) {
+    return 'This starting point is in $originState, far from $destination. Choose a place in $destination for accurate daily routes.';
+  }
+
+  @override
+  String planStartingPointForCity(String city) {
+    return 'Starting point in $city (optional)';
+  }
+
+  @override
+  String planChoosePlaceInState(String state) {
+    return 'Please choose a place inside $state.';
+  }
+
+  @override
+  String get travelSuggestedApps => 'Recommended apps & options';
+
+  @override
+  String get travelOpenInGoogleMaps => 'Open route in Google Maps';
+
+  @override
+  String get travelAskAiTips => 'Ask AI for route & cost tips';
+
+  @override
+  String get planSelectDestinationToSearch =>
+      'Select a destination first to search live places, or pick on map.';
+
+  @override
+  String get planRetrySearch => 'Retry';
+
+  @override
   String get planCurrentLocation => 'Current location';
 
   @override
@@ -3339,10 +3403,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planBasics => 'Trip basics';
 
   @override
-  String get planWhoPace => 'Who & pace';
-
-  @override
-  String get planBudgetDining => 'Budget & dining';
+  String get planTravelPace => 'Travel pace';
 
   @override
   String get planHighlightsInterests => 'Highlights & interests';
@@ -3366,7 +3427,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planVerifyHalal => 'Check JAKIM directory';
 
   @override
-  String get planContinueWho => 'Continue to traveler & pace';
+  String get planContinueTravelPace => 'Continue to travel pace';
 
   @override
   String get planTapToProceed => 'Tap below to proceed to the next step';
@@ -3394,7 +3455,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planContinueHours => 'Continue to daily hours';
 
   @override
-  String get planContinueBudget => 'Continue to budget & dining';
+  String get planContinueBudget => 'Continue to budget';
 
   @override
   String get planLogisticsHelp =>
@@ -3621,6 +3682,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get todayPlan => 'Today’s plan';
+
+  @override
+  String get itineraryOpenTodaysPlan => 'Open today’s plan';
+
+  @override
+  String itineraryStopCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString stops',
+      one: '1 stop',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get todayPlanEndPrompt => 'End today’s trip?';
@@ -4120,4 +4199,76 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get scanPlacesAutoFilled =>
       'Destination & interests pre-filled from your scanned places.';
+
+  @override
+  String get planLeaveTitle => 'Leave trip planner?';
+
+  @override
+  String get planLeaveMessage =>
+      'You have unsaved trip selections. Keep them as a draft or discard them before leaving?';
+
+  @override
+  String get planLeaveStay => 'Stay';
+
+  @override
+  String get planLeaveKeepDraft => 'Keep Draft & Leave';
+
+  @override
+  String get planLeaveDiscard => 'Discard & Leave';
+
+  @override
+  String get multiCityBestForDays => 'Best for 4+ days';
+
+  @override
+  String get multiCityShortTripTitle => 'Short trip for multi-city?';
+
+  @override
+  String multiCityShortTripMessage(int days) {
+    return 'Multi-city tours work best with 4+ days. With a $days-day trip, travel between cities may leave less time to explore.';
+  }
+
+  @override
+  String get multiCityChooseSingle => 'Pick a single state';
+
+  @override
+  String get multiCityContinueAnyway => 'Continue multi-city';
+
+  @override
+  String get coverPhotoCredit => 'Photo credit';
+
+  @override
+  String get coverChange => 'Change cover';
+
+  @override
+  String get coverAutomatic => 'Use automatic cover';
+
+  @override
+  String get coverError =>
+      'Could not save this cover. Choose a JPEG, PNG or WebP under 2 MB and try again.';
+
+  @override
+  String get coverCurrent => 'Current trip';
+
+  @override
+  String get coverUpcoming => 'Upcoming';
+
+  @override
+  String get coverDrafts => 'Drafts';
+
+  @override
+  String get coverContinue => 'Continue trip';
+
+  @override
+  String get coverNoTrips => 'No trips in this collection.';
+
+  @override
+  String get coverResume => 'Resume planning';
+
+  @override
+  String get coverMemories => 'View past trip';
+
+  @override
+  String coverTripDays(int day, int total) {
+    return 'Day $day of $total';
+  }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:smart_travel_planner/core/config/api_keys.dart';
+import 'package:smart_travel_planner/shared/data/malaysia_states.dart';
 import 'package:smart_travel_planner/shared/models/weather_forecast.dart';
 
 /// Real-time & forecast meteorological intelligence service.
@@ -20,40 +21,104 @@ class WeatherService {
   WeatherService.withClient(http.Client client) : _injectedClient = client;
   http.Client? _injectedClient;
 
-  /// Known GPS center coordinates for Malaysian states and tourist territories
+  /// Known GPS center coordinates for Malaysian states, cities, and tourist hubs
   static const Map<String, (double, double)> stateCoordinates = {
     'kuala lumpur': (3.1390, 101.6869),
+    'putrajaya': (2.9264, 101.6964),
+    'labuan': (5.2831, 115.2308),
     'penang': (5.4141, 100.3288),
     'george town': (5.4141, 100.3288),
+    'butterworth': (5.3991, 100.3638),
+    'batu ferringhi': (5.4714, 100.2469),
+    // Town coordinates from Malaysia's MyGeoName Penang gazetteer.
+    'bayan lepas': (5.29652513, 100.26174538),
+    'balik pulau': (5.34777003, 100.23737578),
+    'bukit mertajam': (5.36452893, 100.46449288),
+    'kepala batas': (5.51706520, 100.42542093),
+    'nibong tebal': (5.16923822, 100.47190740),
+    'ayer itam': (5.40514823, 100.28461926),
+    'seberang jaya': (5.39944325, 100.40207656),
+    'batu kawan': (5.26427869, 100.43356828),
     'melaka': (2.1896, 102.2501),
     'malacca': (2.1896, 102.2501),
     'selangor': (3.0738, 101.5183),
+    'shah alam': (3.0738, 101.5183),
+    'petaling jaya': (3.1073, 101.6067),
+    'subang jaya': (3.0567, 101.5851),
+    'klang': (3.0449, 101.4456),
+    'sepang': (2.6914, 101.7498),
     'johor': (1.4927, 103.7414),
+    'johor bahru': (1.4927, 103.7414),
+    'iskandar puteri': (1.4236, 103.6327),
+    'desaru': (1.5458, 104.2610),
+    'muar': (2.0442, 102.5689),
+    'mersing': (2.4312, 103.8405),
     'sabah': (5.9804, 116.0735),
+    'kota kinabalu': (5.9804, 116.0735),
+    'sandakan': (5.8402, 118.1179),
+    'semporna': (4.4818, 118.6112),
+    'tawau': (4.2448, 117.8912),
+    'kundasang': (5.9833, 116.5833),
     'sarawak': (1.5533, 110.3592),
+    'kuching': (1.5533, 110.3592),
+    'miri': (4.3995, 113.9914),
+    'sibu': (2.2873, 111.8305),
+    'bintulu': (3.1713, 113.0419),
     'kedah': (6.1184, 100.3685),
+    'alor setar': (6.1184, 100.3685),
     'langkawi': (6.3500, 99.8000),
     'pahang': (3.8126, 103.3256),
+    'kuantan': (3.8126, 103.3256),
     'cameron highlands': (4.4704, 101.3785),
+    'genting highlands': (3.4236, 101.7932),
+    "fraser's hill": (3.7119, 101.7367),
+    'tioman': (2.7902, 104.1698),
+    'taman negara': (4.3849, 102.3976),
     'perak': (4.5921, 101.0901),
     'ipoh': (4.5921, 101.0901),
+    'taiping': (4.8519, 100.7410),
+    'pangkor': (4.2194, 100.5564),
     'terengganu': (5.3117, 103.1324),
+    'kuala terengganu': (5.3117, 103.1324),
+    'redang': (5.7842, 103.0056),
+    'perhentian': (5.9089, 102.7428),
     'kelantan': (6.1254, 102.2386),
+    'kota bharu': (6.1254, 102.2386),
     'negeri sembilan': (2.7258, 101.9424),
+    'seremban': (2.7258, 101.9424),
+    'port dickson': (2.5225, 101.7963),
     'perlis': (6.4449, 100.2048),
+    'kangar': (6.4449, 100.2048),
   };
 
-  /// Retrieves GPS center for a given Malaysian state/city
-  (double, double)? _getCoordinates(String state) {
+  static final _catalogAreaCoordinates = {
+    for (final state in malaysiaStatesData)
+      for (final area in state.areas)
+        area.name.toLowerCase(): (area.latitude, area.longitude),
+    'melaka city': stateCoordinates['melaka']!,
+  };
+
+  /// Resolves GPS coordinates for a Malaysian state, city, or tourist hub.
+  static (double, double)? resolveCoordinates(String state) {
     final clean = state.trim().toLowerCase();
     if (clean.isEmpty) return null;
+    final exact = stateCoordinates[clean] ?? _catalogAreaCoordinates[clean];
+    if (exact != null) return exact;
     for (final entry in stateCoordinates.entries) {
-      if (clean.contains(entry.key) || entry.key.contains(clean)) {
+      if (clean.contains(entry.key) ||
+          (clean.length >= 3 && entry.key.contains(clean))) {
         return entry.value;
       }
     }
     return null;
   }
+
+  /// Whether [location] can be resolved to a supported Malaysian coordinate.
+  static bool hasCoordinatesFor(String location) =>
+      resolveCoordinates(location) != null;
+
+  /// Retrieves GPS center for a given Malaysian state/city
+  (double, double)? _getCoordinates(String state) => resolveCoordinates(state);
 
   /// Fetches up to 10-day daily forecast snapshot from Google Maps Platform Weather API.
   Future<WeatherForecast?> _fetchGoogleWeather({

@@ -69,6 +69,10 @@
   "change": "Change",
   "details": "Details",
   "about": "About",
+  "placeDetailsTitle": "Place Details",
+  "placeDetailsAbout": "About this place",
+  "placeDetailsCall": "Call",
+  "placeDetailsOpenMaps": "Open in Maps",
   "unavailable": "Unavailable",
   "information": "Information",
   "ready": "Ready",
@@ -1873,6 +1877,36 @@
   "planNoPlaces": "No matching places. Try another search.",
   "planAddManualOrigin": "Add starting point manually",
   "planUseCurrentLocation": "Use current location",
+  "planPickOnMap": "Pick on map",
+  "planMapPickerHelp": "Move or tap the map to place the pin at your hotel or starting point.",
+  "planMapPickerDefaultName": "Selected starting point",
+  "planConfirmStartingPoint": "Confirm starting point",
+  "planReturnToStartingPoint": "Return to starting point at end of day",
+  "planReturnToStartingPointHelp": "Includes the return trip in your daily budget and route map.",
+  "planStartingPointFarWarning": "This starting point is in {originState}, far from {destination}. Choose a place in {destination} for accurate daily routes.",
+  "@planStartingPointFarWarning": {
+    "placeholders": {
+      "originState": { "type": "String" },
+      "destination": { "type": "String" }
+    }
+  },
+  "planStartingPointForCity": "Starting point in {city} (optional)",
+  "@planStartingPointForCity": {
+    "placeholders": {
+      "city": { "type": "String" }
+    }
+  },
+  "planChoosePlaceInState": "Please choose a place inside {state}.",
+  "@planChoosePlaceInState": {
+    "placeholders": {
+      "state": { "type": "String" }
+    }
+  },
+  "travelSuggestedApps": "Recommended apps & options",
+  "travelOpenInGoogleMaps": "Open route in Google Maps",
+  "travelAskAiTips": "Ask AI for route & cost tips",
+  "planSelectDestinationToSearch": "Select a destination first to search live places, or pick on map.",
+  "planRetrySearch": "Retry",
   "planCurrentLocation": "Current location",
   "planCurrentLocationUnavailable": "Couldn’t get your location. Try again or choose a place.",
   "planManualOriginHelp": "Drop a pin at your hotel in a map app. Copy its latitude and longitude here, in that order.",
@@ -1882,15 +1916,14 @@
   "planManualOriginInvalidCoordinates": "Enter valid latitude and longitude.",
   "planAirportTransfer": "Estimated transfer time to the airport",
   "planBasics": "Trip basics",
-  "planWhoPace": "Who & pace",
-  "planBudgetDining": "Budget & dining",
+  "planTravelPace": "Travel pace",
   "planHighlightsInterests": "Highlights & interests",
   "planHalalBranchNote": "Optional dining stop. Nando’s Malaysia reports JAKIM certification. Check the branch’s current status before visiting.",
   "planHalalDirectoryNote": "Check current certification for a specific food premise in JAKIM’s directory.",
   "planVegetarianBranchNote": "Optional dining stop. The restaurant publishes its vegetarian menu and address.",
   "planRestaurantSource": "Restaurant website",
   "planVerifyHalal": "Check JAKIM directory",
-  "planContinueWho": "Continue to traveler & pace",
+  "planContinueTravelPace": "Continue to travel pace",
   "planTapToProceed": "Tap below to proceed to the next step",
   "@planTapToProceed": {
     "description": "Helper hint above step advance buttons indicating to tap to proceed"
@@ -1902,7 +1935,7 @@
   "planUnlockBudget": "Choose a daily budget above to continue",
   "planUnlockInterests": "Pick at least one interest above to continue",
   "planContinueHours": "Continue to daily hours",
-  "planContinueBudget": "Continue to budget & dining",
+  "planContinueBudget": "Continue to budget",
   "planLogisticsHelp": "Add times and a starting point to help plan your days. All fields are optional.",
   "planContinueHighlights": "Continue to highlights & interests",
   "planPreviousSelectionTitle": "Previous Trip Plan",
@@ -2004,6 +2037,13 @@
   "offlineReorderWarning": "The existing time slots will be assigned to the new order. Travel times, visit lengths and opening hours cannot be verified. Review the route and schedule when online.",
   "googleRouteReviewReminder": "Review the route and opening hours before traveling, especially after offline edits.",
   "todayPlan": "Today’s plan",
+  "itineraryOpenTodaysPlan": "Open today’s plan",
+  "itineraryStopCount": "{count, plural, =1{1 stop} other{{count} stops}}",
+  "@itineraryStopCount": {
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
   "todayPlanEndPrompt": "End today’s trip?",
   "todayPlanEnd": "End day",
   "todayPlanTripActions": "Trip actions",
@@ -2236,5 +2276,44 @@
       }
     }
   },
-  "scanPlacesAutoFilled": "Destination & interests pre-filled from your scanned places."
+  "scanPlacesAutoFilled": "Destination & interests pre-filled from your scanned places.",
+  "planLeaveTitle": "Leave trip planner?",
+  "planLeaveMessage": "You have unsaved trip selections. Keep them as a draft or discard them before leaving?",
+  "planLeaveStay": "Stay",
+  "planLeaveKeepDraft": "Keep Draft & Leave",
+  "planLeaveDiscard": "Discard & Leave",
+  "multiCityBestForDays": "Best for 4+ days",
+  "multiCityShortTripTitle": "Short trip for multi-city?",
+  "multiCityShortTripMessage": "Multi-city tours work best with 4+ days. With a {days}-day trip, travel between cities may leave less time to explore.",
+  "@multiCityShortTripMessage": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "multiCityChooseSingle": "Pick a single state",
+  "multiCityContinueAnyway": "Continue multi-city",
+  "coverPhotoCredit": "Photo credit",
+  "coverChange": "Change cover",
+  "coverAutomatic": "Use automatic cover",
+  "coverError": "Could not save this cover. Choose a JPEG, PNG or WebP under 2 MB and try again.",
+  "coverCurrent": "Current trip",
+  "coverUpcoming": "Upcoming",
+  "coverDrafts": "Drafts",
+  "coverContinue": "Continue trip",
+  "coverNoTrips": "No trips in this collection.",
+  "coverResume": "Resume planning",
+  "coverMemories": "View past trip",
+  "coverTripDays": "Day {day} of {total}",
+  "@coverTripDays": {
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
 }

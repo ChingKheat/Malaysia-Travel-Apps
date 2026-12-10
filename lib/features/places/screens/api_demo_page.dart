@@ -54,6 +54,7 @@ class _ApiDemoPageState extends State<ApiDemoPage> {
   String? _error;
   List<Attraction> _attractions = [];
   List<Attraction> _selectedStops = [];
+  bool _savingStop = false;
   List<Attraction> _suggestedHighlights = [];
 
   // Search and Category filtering states
@@ -85,33 +86,39 @@ class _ApiDemoPageState extends State<ApiDemoPage> {
   void initState() {
     super.initState();
     _locationService.addListener(_onLocationChanged);
-    AuthService().addListener(_onLocationChanged);
+    AuthService().addListener(_onAuthChanged);
+    _loadSavedStops();
+    _loadAttractions();
+  }
+
+  @override
+  void didUpdateWidget(covariant ApiDemoPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isVisible && !oldWidget.isVisible) _loadSavedStops();
+  }
+
+  String get _wishlistUserId => AuthService().currentUser?.uid ?? 'guest';
+
+  void _onAuthChanged() {
+    if (!mounted) return;
+    setState(() => _selectedStops = []);
     _loadSavedStops();
     _loadAttractions();
   }
 
   Future<void> _loadSavedStops() async {
-    try {
-      final userId = AuthService().currentUser?.uid ?? 'guest';
-      final saved = await PlaceWishlistStore(userId).load();
-      if (mounted && saved.isNotEmpty) {
-        setState(() {
-          final existing = _selectedStops.map((s) => s.xid).toSet();
-          for (final item in saved) {
-            if (!existing.contains(item.xid) && _selectedStops.length < 10) {
-              _selectedStops.add(item);
-            }
-          }
-        });
-      }
-    } catch (_) {}
+    final userId = _wishlistUserId;
+    final saved = await PlaceWishlistStore(userId).load();
+    if (mounted && userId == _wishlistUserId) {
+      setState(() => _selectedStops = saved);
+    }
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
     _locationService.removeListener(_onLocationChanged);
-    AuthService().removeListener(_onLocationChanged);
+    AuthService().removeListener(_onAuthChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -182,10 +189,6 @@ class _ApiDemoPageState extends State<ApiDemoPage> {
         _attributions.addAll(page.attributions);
         _attractions = attractions;
         _suggestedHighlights = itinerary;
-        // Keep user saved places that are in the current area, or start fresh
-        _selectedStops = _selectedStops
-            .where((s) => attractions.any((a) => a.xid == s.xid))
-            .toList();
       });
 
       widget.onPlacesLoaded?.call(attractions);
@@ -205,42 +208,57 @@ class _ApiDemoPageState extends State<ApiDemoPage> {
     }
   }
 
-  Future<void> _toggleStop(Attraction attraction) async {
-    final updated = [..._selectedStops];
-    final exists = updated.any((item) => item.xid == attraction.xid);
-
-    if (exists) {
-      updated.removeWhere((item) => item.xid == attraction.xid);
-      _showSnack('Removed "${attraction.name}" from Saved.');
-    } else if (updated.length < 10) {
-      updated.add(attraction);
-      _showSnack('Saved "${attraction.name}" to your list.');
-    } else {
+  Future<bool> _toggleStop(Attraction attraction) async {
+    if (_savingStop) return false;
+    final shouldSave = !_selectedStops.any(
+      (item) => item.xid == attraction.xid,
+    );
+    final visibleIds = _attractions.map((item) => item.xid).toSet();
+    if (shouldSave &&
+        _selectedStops.where((item) => visibleIds.contains(item.xid)).length >=
+            10) {
       _showSnack('Saved list can hold up to 10 attractions.');
-      return;
+      return false;
     }
 
-    setState(() => _selectedStops = updated);
-    final userId = AuthService().currentUser?.uid ?? 'guest';
+    _savingStop = true;
+    final userId = _wishlistUserId;
     try {
-      await PlaceWishlistStore(userId).toggle(attraction);
-    } catch (_) {}
+      await PlaceWishlistStore(userId).setSaved(attraction, saved: shouldSave);
+      if (!mounted || userId != _wishlistUserId) return false;
+      setState(() {
+        _selectedStops.removeWhere((item) => item.xid == attraction.xid);
+        if (shouldSave) _selectedStops.add(attraction);
+      });
+      _showSnack(
+        shouldSave
+            ? 'Saved "${attraction.name}" to your list.'
+            : 'Removed "${attraction.name}" from Saved.',
+      );
+      return true;
+    } catch (_) {
+      if (mounted && userId == _wishlistUserId) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.profileSaveFailed)));
+      }
+      return false;
+    } finally {
+      _savingStop = false;
+    }
   }
 
   Future<void> _openDetails(Attraction attraction) async {
     if (!mounted) return;
+    final userId = _wishlistUserId;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => AttractionDetailPage(
           attraction: attraction,
           isSaved: _selectedStops.any((s) => s.xid == attraction.xid),
-          onToggleSaved: (place) {
-            final canToggle =
-                _selectedStops.length < 10 ||
-                _selectedStops.any((s) => s.xid == place.xid);
-            _toggleStop(place);
-            return canToggle;
-          },
+          showSaveFeedback: false,
+          onToggleSaved: (place) =>
+              userId == _wishlistUserId ? _toggleStop(place) : false,
         ),
       ),
     );

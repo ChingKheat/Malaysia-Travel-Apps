@@ -14,7 +14,9 @@ void main() {
     'Back offers a device draft and dismissing keeps the result open',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      await tester.runAsync(() => AuthService().login('tourist@example.com', 'SafeP@ss123!'));
+      await tester.runAsync(
+        () => AuthService().login('tourist@example.com', 'SafeP@ss123!'),
+      );
       TripPreferencesService.activate(
         TripPreferences(destination: 'Johor', numberOfDays: 1),
       );
@@ -46,6 +48,13 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Leave this itinerary?'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byIcon(Icons.map_outlined),
+        ),
+        findsOneWidget,
+      );
       await tester.tapAt(const Offset(4, 4));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Leave this itinerary?'), findsNothing);

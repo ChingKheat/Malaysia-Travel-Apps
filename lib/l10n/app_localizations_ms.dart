@@ -224,6 +224,18 @@ class AppLocalizationsMs extends AppLocalizations {
   String get about => 'Tentang';
 
   @override
+  String get placeDetailsTitle => 'Butiran tempat';
+
+  @override
+  String get placeDetailsAbout => 'Tentang tempat ini';
+
+  @override
+  String get placeDetailsCall => 'Telefon';
+
+  @override
+  String get placeDetailsOpenMaps => 'Buka dalam Maps';
+
+  @override
   String get unavailable => 'Tidak tersedia';
 
   @override
@@ -3321,6 +3333,58 @@ class AppLocalizationsMs extends AppLocalizations {
   String get planUseCurrentLocation => 'Gunakan lokasi semasa';
 
   @override
+  String get planPickOnMap => 'Pilih di peta';
+
+  @override
+  String get planMapPickerHelp =>
+      'Gerakkan atau ketik peta untuk meletakkan pin di hotel atau titik mula anda.';
+
+  @override
+  String get planMapPickerDefaultName => 'Titik mula dipilih';
+
+  @override
+  String get planConfirmStartingPoint => 'Sahkan titik mula';
+
+  @override
+  String get planReturnToStartingPoint =>
+      'Kembali ke titik mula pada akhir hari';
+
+  @override
+  String get planReturnToStartingPointHelp =>
+      'Sertakan perjalanan pulang dalam bajet harian dan peta laluan anda.';
+
+  @override
+  String planStartingPointFarWarning(String originState, String destination) {
+    return 'Titik mula ini di $originState, jauh dari $destination. Pilih lokasi di $destination untuk laluan harian yang lebih tepat.';
+  }
+
+  @override
+  String planStartingPointForCity(String city) {
+    return 'Titik mula di $city (pilihan)';
+  }
+
+  @override
+  String planChoosePlaceInState(String state) {
+    return 'Sila pilih lokasi di dalam $state.';
+  }
+
+  @override
+  String get travelSuggestedApps => 'Aplikasi & pilihan disyorkan';
+
+  @override
+  String get travelOpenInGoogleMaps => 'Buka laluan di Google Maps';
+
+  @override
+  String get travelAskAiTips => 'Tanya AI untuk tip laluan & kos';
+
+  @override
+  String get planSelectDestinationToSearch =>
+      'Pilih destinasi dahulu untuk mencari lokasi langsung, atau pilih di peta.';
+
+  @override
+  String get planRetrySearch => 'Cuba lagi';
+
+  @override
   String get planCurrentLocation => 'Lokasi semasa';
 
   @override
@@ -3352,10 +3416,7 @@ class AppLocalizationsMs extends AppLocalizations {
   String get planBasics => 'Asas perjalanan';
 
   @override
-  String get planWhoPace => 'Pengembara dan rentak';
-
-  @override
-  String get planBudgetDining => 'Bajet dan makanan';
+  String get planTravelPace => 'Rentak perjalanan';
 
   @override
   String get planHighlightsInterests => 'Tarikan dan minat';
@@ -3379,7 +3440,7 @@ class AppLocalizationsMs extends AppLocalizations {
   String get planVerifyHalal => 'Semak direktori JAKIM';
 
   @override
-  String get planContinueWho => 'Terus ke pengembara dan rentak';
+  String get planContinueTravelPace => 'Terus ke rentak perjalanan';
 
   @override
   String get planTapToProceed =>
@@ -3411,7 +3472,7 @@ class AppLocalizationsMs extends AppLocalizations {
   String get planContinueHours => 'Terus ke waktu harian';
 
   @override
-  String get planContinueBudget => 'Terus ke bajet dan makanan';
+  String get planContinueBudget => 'Terus ke bajet';
 
   @override
   String get planLogisticsHelp =>
@@ -3643,6 +3704,18 @@ class AppLocalizationsMs extends AppLocalizations {
 
   @override
   String get todayPlan => 'Rancangan hari ini';
+
+  @override
+  String get itineraryOpenTodaysPlan => 'Buka rancangan hari ini';
+
+  @override
+  String itineraryStopCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString hentian';
+  }
 
   @override
   String get todayPlanEndPrompt => 'Tamatkan perjalanan hari ini?';
@@ -4143,4 +4216,77 @@ class AppLocalizationsMs extends AppLocalizations {
   @override
   String get scanPlacesAutoFilled =>
       'Destinasi & minat dipraisi daripada tempat yang diimbas.';
+
+  @override
+  String get planLeaveTitle => 'Tinggalkan perancang perjalanan?';
+
+  @override
+  String get planLeaveMessage =>
+      'Anda mempunyai pilihan perjalanan yang belum disimpan. Simpan sebagai draf atau buang sebelum keluar?';
+
+  @override
+  String get planLeaveStay => 'Kekal';
+
+  @override
+  String get planLeaveKeepDraft => 'Simpan Draf & Keluar';
+
+  @override
+  String get planLeaveDiscard => 'Buang & Keluar';
+
+  @override
+  String get multiCityBestForDays => 'Terbaik untuk 4+ hari';
+
+  @override
+  String get multiCityShortTripTitle =>
+      'Perjalanan singkat untuk pelbagai bandar?';
+
+  @override
+  String multiCityShortTripMessage(int days) {
+    return 'Jelajah pelbagai bandar paling sesuai untuk 4+ hari. Dengan perjalanan $days hari, masa perjalanan antara bandar mungkin mengurangkan masa meneroka.';
+  }
+
+  @override
+  String get multiCityChooseSingle => 'Pilih satu negeri';
+
+  @override
+  String get multiCityContinueAnyway => 'Teruskan pelbagai bandar';
+
+  @override
+  String get coverPhotoCredit => 'Kredit foto';
+
+  @override
+  String get coverChange => 'Tukar foto muka depan';
+
+  @override
+  String get coverAutomatic => 'Gunakan foto automatik';
+
+  @override
+  String get coverError =>
+      'Foto gagal disimpan. Pilih JPEG, PNG atau WebP di bawah 2 MB dan cuba lagi.';
+
+  @override
+  String get coverCurrent => 'Perjalanan semasa';
+
+  @override
+  String get coverUpcoming => 'Akan datang';
+
+  @override
+  String get coverDrafts => 'Draf';
+
+  @override
+  String get coverContinue => 'Teruskan perjalanan';
+
+  @override
+  String get coverNoTrips => 'Tiada perjalanan dalam koleksi ini.';
+
+  @override
+  String get coverResume => 'Sambung perancangan';
+
+  @override
+  String get coverMemories => 'Lihat perjalanan lalu';
+
+  @override
+  String coverTripDays(int day, int total) {
+    return 'Hari $day daripada $total';
+  }
 }

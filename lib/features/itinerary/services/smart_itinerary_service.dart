@@ -611,11 +611,6 @@ class SmartItineraryService {
       'Forecast unavailable for this date; weather filtering was not applied.',
     if (stops.any((s) => s.travelMinutes >= 60))
       'Some stops require significant travel time (> 60 min). Consider spreading them across separate days or choosing closer places.',
-    if (stops.any((s) => s.travelIsEstimated && s.travelMinutes > 0))
-      stops.any((stop) => stop.inboundMode == 'Public Transport')
-          ? 'Public transport times are planning estimates. Check departures before traveling.'
-          : 'Travel times are distance-based estimates.',
-    'Costs are planning estimates, excluding accommodation and travel to the first stop.',
   ].join(' ');
 
   static Future<List<TravelStop>> generateLiveItinerary({

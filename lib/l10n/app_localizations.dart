@@ -496,6 +496,30 @@ abstract class AppLocalizations {
   /// **'About'**
   String get about;
 
+  /// No description provided for @placeDetailsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Place Details'**
+  String get placeDetailsTitle;
+
+  /// No description provided for @placeDetailsAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'About this place'**
+  String get placeDetailsAbout;
+
+  /// No description provided for @placeDetailsCall.
+  ///
+  /// In en, this message translates to:
+  /// **'Call'**
+  String get placeDetailsCall;
+
+  /// No description provided for @placeDetailsOpenMaps.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in Maps'**
+  String get placeDetailsOpenMaps;
+
   /// No description provided for @unavailable.
   ///
   /// In en, this message translates to:
@@ -5655,6 +5679,90 @@ abstract class AppLocalizations {
   /// **'Use current location'**
   String get planUseCurrentLocation;
 
+  /// No description provided for @planPickOnMap.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick on map'**
+  String get planPickOnMap;
+
+  /// No description provided for @planMapPickerHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move or tap the map to place the pin at your hotel or starting point.'**
+  String get planMapPickerHelp;
+
+  /// No description provided for @planMapPickerDefaultName.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected starting point'**
+  String get planMapPickerDefaultName;
+
+  /// No description provided for @planConfirmStartingPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm starting point'**
+  String get planConfirmStartingPoint;
+
+  /// No description provided for @planReturnToStartingPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to starting point at end of day'**
+  String get planReturnToStartingPoint;
+
+  /// No description provided for @planReturnToStartingPointHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes the return trip in your daily budget and route map.'**
+  String get planReturnToStartingPointHelp;
+
+  /// No description provided for @planStartingPointFarWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'This starting point is in {originState}, far from {destination}. Choose a place in {destination} for accurate daily routes.'**
+  String planStartingPointFarWarning(String originState, String destination);
+
+  /// No description provided for @planStartingPointForCity.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting point in {city} (optional)'**
+  String planStartingPointForCity(String city);
+
+  /// No description provided for @planChoosePlaceInState.
+  ///
+  /// In en, this message translates to:
+  /// **'Please choose a place inside {state}.'**
+  String planChoosePlaceInState(String state);
+
+  /// No description provided for @travelSuggestedApps.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended apps & options'**
+  String get travelSuggestedApps;
+
+  /// No description provided for @travelOpenInGoogleMaps.
+  ///
+  /// In en, this message translates to:
+  /// **'Open route in Google Maps'**
+  String get travelOpenInGoogleMaps;
+
+  /// No description provided for @travelAskAiTips.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask AI for route & cost tips'**
+  String get travelAskAiTips;
+
+  /// No description provided for @planSelectDestinationToSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a destination first to search live places, or pick on map.'**
+  String get planSelectDestinationToSearch;
+
+  /// No description provided for @planRetrySearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get planRetrySearch;
+
   /// No description provided for @planCurrentLocation.
   ///
   /// In en, this message translates to:
@@ -5709,17 +5817,11 @@ abstract class AppLocalizations {
   /// **'Trip basics'**
   String get planBasics;
 
-  /// No description provided for @planWhoPace.
+  /// No description provided for @planTravelPace.
   ///
   /// In en, this message translates to:
-  /// **'Who & pace'**
-  String get planWhoPace;
-
-  /// No description provided for @planBudgetDining.
-  ///
-  /// In en, this message translates to:
-  /// **'Budget & dining'**
-  String get planBudgetDining;
+  /// **'Travel pace'**
+  String get planTravelPace;
 
   /// No description provided for @planHighlightsInterests.
   ///
@@ -5757,11 +5859,11 @@ abstract class AppLocalizations {
   /// **'Check JAKIM directory'**
   String get planVerifyHalal;
 
-  /// No description provided for @planContinueWho.
+  /// No description provided for @planContinueTravelPace.
   ///
   /// In en, this message translates to:
-  /// **'Continue to traveler & pace'**
-  String get planContinueWho;
+  /// **'Continue to travel pace'**
+  String get planContinueTravelPace;
 
   /// Helper hint above step advance buttons indicating to tap to proceed
   ///
@@ -5814,7 +5916,7 @@ abstract class AppLocalizations {
   /// No description provided for @planContinueBudget.
   ///
   /// In en, this message translates to:
-  /// **'Continue to budget & dining'**
+  /// **'Continue to budget'**
   String get planContinueBudget;
 
   /// No description provided for @planLogisticsHelp.
@@ -6212,6 +6314,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Today’s plan'**
   String get todayPlan;
+
+  /// No description provided for @itineraryOpenTodaysPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Open today’s plan'**
+  String get itineraryOpenTodaysPlan;
+
+  /// No description provided for @itineraryStopCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 stop} other{{count} stops}}'**
+  String itineraryStopCount(int count);
 
   /// No description provided for @todayPlanEndPrompt.
   ///
@@ -7064,6 +7178,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Destination & interests pre-filled from your scanned places.'**
   String get scanPlacesAutoFilled;
+
+  /// No description provided for @planLeaveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave trip planner?'**
+  String get planLeaveTitle;
+
+  /// No description provided for @planLeaveMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'You have unsaved trip selections. Keep them as a draft or discard them before leaving?'**
+  String get planLeaveMessage;
+
+  /// No description provided for @planLeaveStay.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay'**
+  String get planLeaveStay;
+
+  /// No description provided for @planLeaveKeepDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Draft & Leave'**
+  String get planLeaveKeepDraft;
+
+  /// No description provided for @planLeaveDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard & Leave'**
+  String get planLeaveDiscard;
+
+  /// No description provided for @multiCityBestForDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Best for 4+ days'**
+  String get multiCityBestForDays;
+
+  /// No description provided for @multiCityShortTripTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Short trip for multi-city?'**
+  String get multiCityShortTripTitle;
+
+  /// No description provided for @multiCityShortTripMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Multi-city tours work best with 4+ days. With a {days}-day trip, travel between cities may leave less time to explore.'**
+  String multiCityShortTripMessage(int days);
+
+  /// No description provided for @multiCityChooseSingle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a single state'**
+  String get multiCityChooseSingle;
+
+  /// No description provided for @multiCityContinueAnyway.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue multi-city'**
+  String get multiCityContinueAnyway;
+
+  /// No description provided for @coverPhotoCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo credit'**
+  String get coverPhotoCredit;
+
+  /// No description provided for @coverChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change cover'**
+  String get coverChange;
+
+  /// No description provided for @coverAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Use automatic cover'**
+  String get coverAutomatic;
+
+  /// No description provided for @coverError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this cover. Choose a JPEG, PNG or WebP under 2 MB and try again.'**
+  String get coverError;
+
+  /// No description provided for @coverCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current trip'**
+  String get coverCurrent;
+
+  /// No description provided for @coverUpcoming.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get coverUpcoming;
+
+  /// No description provided for @coverDrafts.
+  ///
+  /// In en, this message translates to:
+  /// **'Drafts'**
+  String get coverDrafts;
+
+  /// No description provided for @coverContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue trip'**
+  String get coverContinue;
+
+  /// No description provided for @coverNoTrips.
+  ///
+  /// In en, this message translates to:
+  /// **'No trips in this collection.'**
+  String get coverNoTrips;
+
+  /// No description provided for @coverResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume planning'**
+  String get coverResume;
+
+  /// No description provided for @coverMemories.
+  ///
+  /// In en, this message translates to:
+  /// **'View past trip'**
+  String get coverMemories;
+
+  /// No description provided for @coverTripDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Day {day} of {total}'**
+  String coverTripDays(int day, int total);
 }
 
 class _AppLocalizationsDelegate

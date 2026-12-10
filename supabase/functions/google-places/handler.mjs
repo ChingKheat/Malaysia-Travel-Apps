@@ -66,14 +66,15 @@ export function createHandler({env,fetcher=fetch}) {
         const profile=await fetcher(`${supabaseUrl}/rest/v1/profiles?user_id=eq.${encodeURIComponent(user.id)}&select=role`,{headers:{Authorization:token,apikey:authKey},signal:AbortSignal.timeout(8000)});
         if(!profile.ok || (await profile.json())[0]?.role!=='admin') return json({error:'Only admins can sync Google places. Browse the saved catalog instead.'},403);
         }
-        if(!states.includes(body.state)) return json({error:'Select a Malaysian state or federal territory'},400);
+        if((!planner || body.state!=null) && !states.includes(body.state)) return json({error:'Select a Malaysian state or federal territory'},400);
         if(typeof body.query!=='string' || !body.query.trim() || body.query.length>200) return json({error:'Invalid search query'},400);
         const pageSize=Math.floor(Math.max(1,Math.min(planner?8:20,Number(body.pageSize)||8)));
         url='https://places.googleapis.com/v1/places:searchText';
         sku='text_search_pro';
         const searchFields=planner?['id','displayName','formattedAddress','location','types']:basicFields.split(',');
+        const textQuery=planner?(body.state?`${body.query.trim()}, ${body.state}, Malaysia`:`${body.query.trim()}, Malaysia`):body.query;
         options={method:'POST',headers:{...headers,'X-Goog-FieldMask':searchFields.map(f=>`places.${f}`).join(',')+(planner?'':',nextPageToken')},
-          body:JSON.stringify({textQuery:planner?`${body.query.trim()} in ${body.state}, Malaysia`:body.query,languageCode:'en',regionCode:'MY',pageSize,
+          body:JSON.stringify({textQuery,languageCode:'en',regionCode:'MY',pageSize,
             ...(!planner && typeof body.pageToken==='string' && body.pageToken.length<2048?{pageToken:body.pageToken}:{})})};
       } else if(body.operation==='details') {
         if(typeof body.placeId!=='string' || !/^[A-Za-z0-9_-]{5,255}$/.test(body.placeId)) return json({error:'Invalid Google place ID'},400);

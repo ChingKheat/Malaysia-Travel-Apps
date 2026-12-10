@@ -111,8 +111,9 @@ class _SavedPlacesPageState extends State<SavedPlacesPage> {
           attraction: place,
           heroPhoto: photo == null ? null : MemoryImage(photo),
           isSaved: true,
-          onToggleSaved: (item) {
-            _store.toggle(item).then((_) => _load());
+          onToggleSaved: (item) async {
+            await _store.toggle(item);
+            await _load();
             return true;
           },
         ),

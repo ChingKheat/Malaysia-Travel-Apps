@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -291,6 +292,7 @@ void main() {
       expect(find.byKey(const ValueKey('home-my-trips')), findsOneWidget);
       await tester.tap(_tab('Plan'));
       await tester.pumpAndSettle();
+      expect(find.text('Continue trip'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('plan-my-trips')));
       await tester.pumpAndSettle();
       expect(find.byType(TripSelectionScreen), findsOneWidget);
@@ -309,6 +311,107 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TripSelectionScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('Plan continues the current saved trip on today’s itinerary day', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+
+    await tester.runAsync(() async {
+      await AuthService().loginAsGuest();
+      for (final (title, offset, asDraft) in [
+        ('Current Johor Trip', 0, false),
+        ('Finished Johor Trip', -4, false),
+        ('Upcoming Johor Trip', 2, false),
+        ('Johor Draft', 0, true),
+      ]) {
+        final start = DateTime(
+          yesterday.year,
+          yesterday.month,
+          yesterday.day + offset,
+        );
+        final result = await SupabaseItineraryService().saveItinerary(
+          title: title,
+          destinationState: 'Johor',
+          totalCost: 0,
+          dailySchedules: const [],
+          preferences: TripPreferences(
+            destination: 'Johor',
+            numberOfDays: 3,
+            startDate: start,
+            endDate: DateTime(start.year, start.month, start.day + 2),
+          ),
+          asDraft: asDraft,
+        );
+        expect(result.success, isTrue);
+      }
+      final trips = await SupabaseItineraryService().getSavedItineraries(
+        refresh: false,
+      );
+      expect(trips.map((trip) => trip.title), contains('Current Johor Trip'));
+    });
+    // Run widget reads on the test clock after saving the fixture in runAsync.
+    SupabaseItineraryService.resetOperationsForTesting();
+
+    await _withApp(tester, () async {
+      await tester.tap(_tab('Plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Current trip'), findsOneWidget);
+      expect(find.text('Current Johor Trip'), findsOneWidget);
+      expect(find.text('Finished Johor Trip'), findsNothing);
+      expect(find.text('Upcoming Johor Trip'), findsNothing);
+      expect(find.text('Johor Draft'), findsNothing);
+      expect(find.text('Day 2 of 3'), findsOneWidget);
+
+      await tester.tap(find.text('Continue trip'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MyTripsScreen), findsOneWidget);
+      expect(find.byType(TripSelectionScreen), findsNothing);
+      final dayTwo = find.byWidgetPredicate(
+        (widget) => widget is DayPill && widget.label == 'Day 2',
+      );
+      expect(tester.widget<DayPill>(dayTwo).active, isTrue);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(PlannerPage), findsOneWidget);
+      expect(find.text('Continue trip'), findsOneWidget);
+    });
+  });
+
+  testWidgets('Plan can continue a generated trip on its start date', (
+    tester,
+  ) async {
+    await _withApp(tester, () async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      TripPreferencesService.activate(
+        TripPreferences(
+          destination: 'Johor',
+          startDate: today,
+          endDate: today,
+          dailyStartTime: const TimeOfDay(hour: 9, minute: 0),
+          dailyEndTime: const TimeOfDay(hour: 18, minute: 0),
+          budgetCategory: 'Medium',
+          interests: const ['Culture'],
+          travelMode: 'Driving',
+        ),
+      );
+
+      await tester.tap(_tab('Plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Johor Custom Schedule'), findsOneWidget);
+      expect(find.text('Day 1 of 1'), findsOneWidget);
+
+      await tester.tap(find.text('Continue trip'));
+      await tester.pumpAndSettle();
+      final screen = tester.widget<MyTripsScreen>(find.byType(MyTripsScreen));
+      expect(screen.initialDayIndex, 0);
+      expect(screen.initialItineraryId, isNull);
+      expect(find.text('Johor Custom Schedule'), findsWidgets);
     });
   });
 
@@ -335,7 +438,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Previous Trip Plan'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('plan-prompt-continue-btn')));
+        await tester.tap(
+          find.byKey(const ValueKey('plan-prompt-continue-btn')),
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -394,6 +499,110 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Previous Trip Plan'), findsNothing);
         expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'prompts confirmation when leaving Plan tab with unsaved selections',
+    (tester) async {
+      final now = DateTime.now();
+      SharedPreferences.setMockInitialValues({
+        'planner_draft_v1_00000000-0000-4000-8000-000000000003': jsonEncode({
+          'startDate': now.add(const Duration(days: 1)).toIso8601String(),
+          'endDate': now.add(const Duration(days: 3)).toIso8601String(),
+          'datesConfirmed': true,
+        }),
+      });
+
+      await _withApp(tester, () async {
+        await tester.tap(_tab('Plan'));
+        await tester.pumpAndSettle();
+
+        // Dismiss the previous-selection prompt by continuing with the draft.
+        final continueBtn = find.byKey(
+          const ValueKey('plan-prompt-continue-btn'),
+        );
+        expect(continueBtn, findsOneWidget);
+        await tester.tap(continueBtn);
+        await tester.pumpAndSettle();
+
+        // Try switching to AI tab -> should prompt to confirm leaving.
+        await tester.tap(_tab('AI'));
+        await tester.pumpAndSettle();
+        expect(find.text('Leave trip planner?'), findsOneWidget);
+
+        // Tap Stay -> remains on Plan Your Trip.
+        await tester.tap(find.byKey(const ValueKey('plan-leave-stay-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AppHeader),
+            matching: find.text('Plan Your Trip'),
+          ),
+          findsOneWidget,
+        );
+
+        // Try switching to AI tab again and choose Keep Draft & Leave.
+        await tester.tap(_tab('AI'));
+        await tester.pumpAndSettle();
+        expect(find.text('Leave trip planner?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('plan-leave-keep-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AppHeader),
+            matching: find.text('Trip Assistant'),
+          ),
+          findsOneWidget,
+        );
+
+        // Return to Plan: should resume draft directly without re-prompting.
+        await tester.tap(_tab('Plan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Previous Trip Plan'), findsNothing);
+        await tester.tap(_tab('AI'));
+        await tester.pumpAndSettle();
+        expect(find.text('Leave trip planner?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('plan-leave-discard-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AppHeader),
+            matching: find.text('Trip Assistant'),
+          ),
+          findsOneWidget,
+        );
+
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getString(
+            'planner_draft_v1_00000000-0000-4000-8000-000000000003',
+          ),
+          isNull,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'does not prompt confirmation when leaving Plan tab with no user selections',
+    (tester) async {
+      await _withApp(tester, () async {
+        await tester.tap(_tab('Plan'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(_tab('AI'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Leave trip planner?'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(AppHeader),
+            matching: find.text('Trip Assistant'),
+          ),
+          findsOneWidget,
+        );
       });
     },
   );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:smart_travel_planner/features/itinerary/services/day_route_service.dart';
@@ -28,6 +30,8 @@ import 'package:smart_travel_planner/features/places/models/google_place_details
 
 import 'package:smart_travel_planner/shared/widgets/demo_tap.dart';
 import 'package:smart_travel_planner/features/itinerary/widgets/stop_card.dart';
+import '../services/destination_covers.dart';
+import '../widgets/trip_cover.dart';
 import 'edit_itinerary_screen.dart';
 import 'package:smart_travel_planner/features/places/screens/place_detail_page.dart';
 
@@ -53,7 +57,6 @@ class _ItineraryPageState extends State<ItineraryPage>
   int _selectedTripIndex = 0;
   int _selectedDay = 0;
   int? _selectedLegIndex;
-  final _dayRouteAnchor = GlobalKey();
   final _dayRoutes = DayRouteService();
   List<SavedTrip> _dbSavedTrips = [];
   List<Itinerary> _rawDbItineraries = [];
@@ -75,6 +78,7 @@ class _ItineraryPageState extends State<ItineraryPage>
     super.initState();
     _selectedDay = widget.initialDayIndex < 0 ? 0 : widget.initialDayIndex;
     WidgetsBinding.instance.addObserver(this);
+    unawaited(DestinationCovers.instance.load());
     _loadedUserId = AuthService().currentUser?.uid;
     SupabaseItineraryService().addListener(_onRepositoryChanged);
     _loadSavedTripsFromDatabase().then((_) {
@@ -808,6 +812,18 @@ class _ItineraryPageState extends State<ItineraryPage>
     );
   }
 
+  TravelStop? _originForDay(int dayIndex) {
+    if (!_preferences.isMultiDestination) return _preferences.dailyOrigin;
+    var offset = 0;
+    for (final leg in _preferences.legs) {
+      if (dayIndex < offset + leg.allocatedDays) {
+        return leg.accommodation ?? _preferences.dailyOrigin;
+      }
+      offset += leg.allocatedDays;
+    }
+    return _preferences.dailyOrigin;
+  }
+
   List<TravelStop> _getStopsForDay(int day) {
     final raw = _rawStopsForDay(day);
     if (_liveDayKey != '$_tripKey:$day') return raw;
@@ -1118,8 +1134,41 @@ class _ItineraryPageState extends State<ItineraryPage>
         final choice = await showDialog<String>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: Text(context.l10n.leaveItineraryTitle),
-            content: Text(context.l10n.leaveItineraryMessage),
+            backgroundColor: AppColors.nightSurface,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 24,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: const BorderSide(color: AppColors.nightLine),
+            ),
+            icon: const SizedBox(
+              height: 64,
+              child: Stack(
+                alignment: Alignment.bottomCenter,
+                children: [
+                  Icon(Icons.map_outlined, size: 56, color: AppColors.teal),
+                  Positioned(
+                    top: 0,
+                    child: Icon(
+                      Icons.location_on,
+                      size: 32,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            title: Text(
+              dialogContext.l10n.leaveItineraryTitle,
+              textAlign: TextAlign.center,
+            ),
+            content: Text(
+              dialogContext.l10n.leaveItineraryMessage,
+              textAlign: TextAlign.center,
+            ),
             scrollable: true,
             actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
             actions: [
@@ -1128,24 +1177,29 @@ class _ItineraryPageState extends State<ItineraryPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    FilledButton(
+                    FilledButton.icon(
                       onPressed: () => Navigator.pop(dialogContext, 'save'),
-                      child: Text(context.l10n.saveItinerary),
+                      icon: const Icon(Icons.bookmark_border),
+                      style: primaryFilledButtonStyle(),
+                      label: Text(dialogContext.l10n.saveItinerary),
                     ),
                     const SizedBox(height: 8),
-                    OutlinedButton(
+                    OutlinedButton.icon(
                       onPressed: () => Navigator.pop(dialogContext, 'draft'),
-                      child: Text(context.l10n.decideLater),
+                      icon: const Icon(Icons.access_time),
+                      style: demoOutlinedButtonStyle(),
+                      label: Text(dialogContext.l10n.decideLater),
                     ),
                     const SizedBox(height: 8),
-                    TextButton(
+                    TextButton.icon(
                       onPressed: () => Navigator.pop(dialogContext, 'discard'),
                       style: TextButton.styleFrom(
                         foregroundColor: Theme.of(
                           dialogContext,
                         ).colorScheme.error,
                       ),
-                      child: Text(context.l10n.discardItinerary),
+                      icon: const Icon(Icons.delete_outline),
+                      label: Text(dialogContext.l10n.discardItinerary),
                     ),
                   ],
                 ),
@@ -1249,10 +1303,21 @@ class _ItineraryPageState extends State<ItineraryPage>
     }
     final stops = _getStopsForDay(_selectedDay);
     final primaryMode = _preferences.travelMode;
+    final dayOrigin = _originForDay(_selectedDay);
+    final includeReturn =
+        _preferences.returnToStartingPoint &&
+        dayOrigin != null &&
+        stops.isNotEmpty &&
+        SchedulingEngine.estimate(
+              stops.last,
+              dayOrigin,
+              primaryMode ?? 'Driving',
+            ).distanceKm <=
+            60.0;
     final routeStops = [
-      if (_preferences.dailyOrigin case final origin? when stops.isNotEmpty)
-        origin,
+      if (dayOrigin case final origin? when stops.isNotEmpty) origin,
       ...stops,
+      if (includeReturn) dayOrigin,
     ];
 
     return ListView(
@@ -1269,97 +1334,19 @@ class _ItineraryPageState extends State<ItineraryPage>
               ),
             ),
           ),
-        if (widget.compactResult) ...[
+        _buildTripCover(trip, totalDays),
+        if (_draftSave case final saved?
+            when widget.compactResult &&
+                saved.itineraryId == TripPreferencesService.activeItineraryId)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.only(top: 8),
             child: Text(
-              '${MaterialLocalizations.of(context).formatShortDate(_dateForDay(0))}'
-              ' – ${MaterialLocalizations.of(context).formatShortDate(_dateForDay(totalDays - 1))}'
-              ' · ${context.l10n.valueDays(context.localNumber(totalDays))}',
+              saved.synced
+                  ? context.l10n.itinerarySavedSuccessfullyToYourProfile
+                  : context.l10n.savedOnThisDeviceCloudSyncIsPending,
             ),
           ),
-          if (_draftSave case final saved?
-              when saved.itineraryId ==
-                  TripPreferencesService.activeItineraryId)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                saved.synced
-                    ? context.l10n.itinerarySavedSuccessfullyToYourProfile
-                    : context.l10n.savedOnThisDeviceCloudSyncIsPending,
-              ),
-            ),
-        ] else
-          InkWell(
-            onTap: _showTripSelectorSheet,
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.nightSurface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.nightLine, width: 1.5),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.flight_takeoff,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.l10n.activeItinerary,
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          context.tripTitle(trip),
-                          style: const TextStyle(
-                            color: AppColors.ink,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          '${MaterialLocalizations.of(context).formatShortDate(_dateForDay(0))} – ${MaterialLocalizations.of(context).formatShortDate(_dateForDay(totalDays - 1))} · ${context.l10n.valueDays(context.localNumber(totalDays))}',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.unfold_more, color: AppColors.primary),
-                ],
-              ),
-            ),
-          ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
         if (_preferences.isMultiDestination) ...[
           MultiCityRouteFilterBar(
@@ -1416,9 +1403,7 @@ class _ItineraryPageState extends State<ItineraryPage>
             }
 
             return SizedBox(
-              height:
-                  (_preferences.isMultiDestination ? 68 : 62) *
-                  MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
+              height: 64 + MediaQuery.textScalerOf(context).scale(26) - 26,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
@@ -1428,31 +1413,16 @@ class _ItineraryPageState extends State<ItineraryPage>
                   final dayIndex = visibleDays[idx];
                   final isSelected = _selectedDay == dayIndex;
                   final dayDate = _dateForDay(dayIndex);
-                  if (_preferences.isMultiDestination) {
-                    final locale = Localizations.localeOf(context).toString();
-                    final weekday = DateFormat.E(
-                      locale,
-                    ).format(dayDate).toUpperCase();
-                    final monthLabel = DateFormat.MMM(
-                      locale,
-                    ).format(dayDate).toUpperCase();
-                    final dayNum = dayDate.day.toString();
-                    return _CalendarDayCell(
-                      weekday: weekday,
-                      dayNumber: dayNum,
-                      monthLabel: monthLabel,
-                      active: isSelected,
-                      isTransferDay: transferDays.contains(dayIndex),
-                      onTap: () => _selectDay(dayIndex),
-                    );
-                  }
-                  final subtitle = DateFormat.MMMd(
+                  final subtitle = DateFormat.MMMEd(
                     Localizations.localeOf(context).toString(),
                   ).format(dayDate);
                   return DayPill(
-                    label: context.l10n.dayValue((dayIndex + 1).toString()),
+                    label: context.l10n.dayValue(
+                      context.localNumber(dayIndex + 1),
+                    ),
                     subtitle: subtitle,
                     active: isSelected,
+                    isTransferDay: transferDays.contains(dayIndex),
                     onTap: () => _selectDay(dayIndex),
                   );
                 },
@@ -1480,240 +1450,148 @@ class _ItineraryPageState extends State<ItineraryPage>
               ),
             ],
           ),
-        if (stops.any((s) => s.isGooglePlace) &&
+        if (_editedTripStops[_tripKey]?[_selectedDay] != null &&
+            stops.any((s) => s.isGooglePlace) &&
             stops.every(
               (s) => !s.isGooglePlace || (s.latitude != 0 && s.longitude != 0),
             ))
           Text(context.l10n.googleRouteReviewReminder),
         const SizedBox(height: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (stops.isNotEmpty &&
-                    stops.every((stop) => stop.time.contains(' - ')))
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => TodayPlanPage(
-                          storageKey:
-                              '$_tripKey:$_selectedDay:${_dateForDay(_selectedDay).toIso8601String()}',
-                          stops: stops,
-                          date: _dateForDay(_selectedDay),
-                          preferences: _preferences,
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    label: Text(context.l10n.todayPlan),
-                  ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                  ),
-                  onPressed: () {
-                    final target = _dayRouteAnchor.currentContext;
-                    if (target != null) {
-                      Scrollable.ensureVisible(
-                        target,
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 350),
-                        curve: Curves.easeOutCubic,
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.route_outlined, size: 20),
-                  label: Text(context.l10n.viewRoute),
-                ),
-              ],
-            ),
-
-            // A connected timeline makes the order and inbound legs explicit.
-            for (var index = 0; index < stops.length; index++) ...[
-              Builder(
-                builder: (context) {
-                  final stop = stops[index];
-                  final transport = stop.inboundMode ?? primaryMode;
-                  return IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: 20,
-                          child: Column(
-                            children: [
-                              const Icon(
-                                Icons.circle,
-                                size: 10,
-                                color: AppColors.primary,
-                              ),
-                              Expanded(
-                                child: Container(
-                                  width: 2,
-                                  color: AppColors.nightLine,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (stop.travelMinutes > 0)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 12,
-                                    bottom: 6,
-                                  ),
-                                  child: Text(
-                                    [
-                                      if (transport != null)
-                                        transport == 'E-hailing'
-                                            ? context.l10n.planHailing
-                                            : context.tr(transport),
-                                      context.l10n.valueMin(
-                                        context.localNumber(stop.travelMinutes),
-                                      ),
-                                      if (stop.travelIsEstimated)
-                                        context.l10n.todayPlanPlanningEstimate,
-                                    ].join(' · '),
-                                    style: const TextStyle(
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
-                                ),
-                              StopCard(
-                                stop: stop,
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => PlaceDetailPage(
-                                      stop: stop,
-                                      visitDate: _dateForDay(_selectedDay),
-                                      destinationState:
-                                          _preferences.destination,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+        if (stops.isNotEmpty &&
+            stops.every((stop) => stop.time.contains(' - '))) ...[
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
-            ],
-            if (stops.isEmpty) ...[
-              const SizedBox(height: 8),
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: AppColors.nightLine),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => TodayPlanPage(
+                  storageKey:
+                      '$_tripKey:$_selectedDay:${_dateForDay(_selectedDay).toIso8601String()}',
+                  stops: stops,
+                  date: _dateForDay(_selectedDay),
+                  preferences: _preferences,
                 ),
-                color: AppColors.nightSurface,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
+              ),
+            ),
+            icon: const Icon(Icons.play_arrow_rounded, size: 20),
+            label: Text(context.l10n.itineraryOpenTodaysPlan),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (stops.isNotEmpty) ...[
+          Semantics(
+            header: true,
+            child: Text(
+              context.l10n.todayPlanTimeline,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final (index, stop) in stops.indexed)
+            ItineraryTimelineRow(
+              stop: stop,
+              isFirst: index == 0,
+              isLast: index == stops.length - 1,
+              travelMode: primaryMode,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PlaceDetailPage(
+                    stop: stop,
+                    visitDate: _dateForDay(_selectedDay),
+                    destinationState: _preferences.destination,
+                  ),
+                ),
+              ),
+            ),
+        ],
+        if (stops.isEmpty) ...[
+          const SizedBox(height: 8),
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.nightLine),
+            ),
+            color: AppColors.nightSurface,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.calendar_today_outlined,
+                    size: 32,
+                    color: AppColors.muted,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '0 ${context.l10n.attractions}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    context.itineraryWarnings(
+                      SmartItineraryService.dayWarnings[_selectedDay] ??
+                          context
+                              .l10n
+                              .noAdditionalPlacesFitThisDayTryFewerDaysOrWiderDailyHours,
+                    ),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
                     children: [
-                      const Icon(
-                        Icons.calendar_today_outlined,
-                        size: 32,
-                        color: AppColors.muted,
+                      OutlinedButton.icon(
+                        onPressed: () => _editDayPlan(trip),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: Text(context.l10n.addStop),
+                        style: demoOutlinedButtonStyle(),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '0 ${context.l10n.attractions}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: AppColors.ink,
+                      FilledButton.icon(
+                        onPressed: _isRegenerating ? null : _regenerate,
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: Text(
+                          _isRegenerating
+                              ? context.l10n.generating
+                              : context.l10n.regenerateItinerary,
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        context.itineraryWarnings(
-                          SmartItineraryService.dayWarnings[_selectedDay] ??
-                              context
-                                  .l10n
-                                  .noAdditionalPlacesFitThisDayTryFewerDaysOrWiderDailyHours,
-                        ),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () => _editDayPlan(trip),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: Text(context.l10n.addStop),
-                            style: demoOutlinedButtonStyle(),
-                          ),
-                          FilledButton.icon(
-                            onPressed: _isRegenerating ? null : _regenerate,
-                            icon: const Icon(Icons.refresh, size: 18),
-                            label: Text(
-                              _isRegenerating
-                                  ? context.l10n.generating
-                                  : context.l10n.regenerateItinerary,
-                            ),
-                            style: primaryFilledButtonStyle(),
-                          ),
-                        ],
+                        style: primaryFilledButtonStyle(),
                       ),
                     ],
                   ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            KeyedSubtree(
-              key: _dayRouteAnchor,
-              child: DayRouteMap(
-                key: ValueKey((
-                  _tripKey,
-                  _selectedDay,
-                  _preferences.travelMode,
-                  routeStops
-                      .map((stop) => '${stop.latitude},${stop.longitude}')
-                      .join(';'),
-                )),
-                stops: routeStops,
-                mode: _preferences.travelMode ?? 'Driving',
-                service: _dayRoutes,
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-          ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        DayRouteMap(
+          key: ValueKey((
+            _tripKey,
+            _selectedDay,
+            _preferences.travelMode,
+            routeStops
+                .map((stop) => '${stop.latitude},${stop.longitude}')
+                .join(';'),
+          )),
+          stops: routeStops,
+          mode: _preferences.travelMode ?? 'Driving',
+          service: _dayRoutes,
         ),
+        const SizedBox(height: 12),
         if (_unscheduledSelectedPlaces.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -1744,19 +1622,23 @@ class _ItineraryPageState extends State<ItineraryPage>
                 : context.l10n.regenerateItinerary,
           ),
         ),
-        const SizedBox(height: 14),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        const SizedBox(height: 8),
+        OverflowBar(
+          spacing: 8,
+          overflowSpacing: 8,
+          overflowAlignment: OverflowBarAlignment.end,
+          alignment: MainAxisAlignment.end,
           children: [
             OutlinedButton.icon(
               onPressed: () => _editDayPlan(trip),
               icon: const Icon(Icons.edit_calendar_outlined),
               label: Text(
-                context.l10n.editDayValue((_selectedDay + 1).toString()),
+                context.l10n.editDayValue(
+                  context.localNumber(_selectedDay + 1),
+                ),
               ),
               style: demoOutlinedButtonStyle(),
             ),
-            const SizedBox(height: 8),
             FilledButton.icon(
               onPressed: _isSavingTrip || _isRegenerating
                   ? null
@@ -1770,6 +1652,94 @@ class _ItineraryPageState extends State<ItineraryPage>
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildTripCover(SavedTrip trip, int totalDays) {
+    final material = MaterialLocalizations.of(context);
+    final first = material.formatShortDate(_dateForDay(0));
+    final last = material.formatShortDate(_dateForDay(totalDays - 1));
+    final days = context.l10n.valueDays(context.localNumber(totalDays));
+    final legs = _preferences.legs;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: TripCover(
+              destination: DestinationCovers.primary(trip.destination, legs),
+              region:
+                  DestinationCovers.firstLeg(legs)?.stateName ??
+                  trip.destination,
+              trip: _selectedSavedItinerary,
+              featured: true,
+            ),
+          ),
+          const Positioned.fill(
+            top: 48,
+            child: IgnorePointer(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 32,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Color(0xCA000000)],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(child: ColoredBox(color: Color(0xCA000000))),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 80, 16, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      context.tripTitle(trip),
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    totalDays == 1
+                        ? '$first · $days'
+                        : '$first – $last · $days',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (!widget.compactResult)
+            PositionedDirectional(
+              top: 4,
+              end: 4,
+              child: IconButton.filledTonal(
+                tooltip: context.l10n.activeItinerary,
+                onPressed: _showTripSelectorSheet,
+                icon: const Icon(Icons.unfold_more),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -1808,19 +1778,31 @@ class _ItineraryPageState extends State<ItineraryPage>
     );
     final daysAhead = target.difference(today).inDays;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.nightSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.nightLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${context.localNumber(stops.length)} ${context.l10n.attractions}',
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text(
+                context.l10n.dayValue(context.localNumber(_selectedDay + 1)),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              Text(context.l10n.itineraryStopCount(stops.length)),
+              if (distance > 0 &&
+                  stops.every((s) => s.latitude != 0 && s.longitude != 0))
+                Text('${context.localNumber(distance)} km'),
+            ],
           ),
-          if (distance > 0 &&
-              stops.every((s) => s.latitude != 0 && s.longitude != 0))
-            Text('${context.localNumber(distance)} km'),
+          if (!_isLoadingWeather) const SizedBox(height: 4),
           if (!_isLoadingWeather && forecast != null && forecast.isAvailable)
             InkWell(
               onTap: () {
@@ -1842,11 +1824,9 @@ class _ItineraryPageState extends State<ItineraryPage>
                     color: AppColors.muted,
                   ),
                   const SizedBox(width: 4),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 160),
+                  Flexible(
                     child: Text(
                       '${forecast.temperatureC}°C · ${forecast.condition}',
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -1882,14 +1862,10 @@ class _ItineraryPageState extends State<ItineraryPage>
                       color: AppColors.muted,
                     ),
                     const SizedBox(width: 4),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 160),
+                    Flexible(
                       child: Text(
-                        daysAhead > 5
-                            ? '${context.l10n.forecastUnavailable} (> 5d)'
-                            : context.l10n.forecastUnavailable,
+                        context.l10n.forecastUnavailable,
                         style: const TextStyle(color: AppColors.muted),
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -1909,12 +1885,14 @@ class DayPill extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.subtitle,
+    this.isTransferDay = false,
   });
 
   final String label;
   final VoidCallback onTap;
   final bool active;
   final String? subtitle;
+  final bool isTransferDay;
 
   @override
   Widget build(BuildContext context) {
@@ -1947,16 +1925,31 @@ class DayPill extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  context.tr(label),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: active
-                        ? AppColors.onNightAccent
-                        : AppColors.nightBody,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: active
+                            ? AppColors.onNightAccent
+                            : AppColors.nightBody,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    if (isTransferDay) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.directions_transit_outlined,
+                        size: 16,
+                        color: active
+                            ? AppColors.onNightAccent
+                            : AppColors.primary,
+                        semanticLabel: context.tr('Transit'),
+                      ),
+                    ],
+                  ],
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
@@ -1974,102 +1967,6 @@ class DayPill extends StatelessWidget {
                 ],
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CalendarDayCell extends StatelessWidget {
-  const _CalendarDayCell({
-    required this.weekday,
-    required this.dayNumber,
-    required this.monthLabel,
-    required this.onTap,
-    this.active = false,
-    this.isTransferDay = false,
-  });
-
-  final String weekday;
-  final String dayNumber;
-  final String monthLabel;
-  final VoidCallback onTap;
-  final bool active;
-  final bool isTransferDay;
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    final secondaryColor = active
-        ? AppColors.onNightAccent.withValues(alpha: 0.85)
-        : AppColors.muted;
-    return DemoTapCard(
-      onTap: onTap,
-      borderRadius: 14,
-      child: Semantics(
-        button: true,
-        selected: active,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: 58,
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-          decoration: BoxDecoration(
-            color: active ? primary : AppColors.nightSurface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: active ? primary : AppColors.nightLine,
-              width: 1.4,
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                weekday,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: secondaryColor,
-                ),
-              ),
-              Text(
-                dayNumber,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  height: 1.15,
-                  color: active ? AppColors.onNightAccent : AppColors.nightBody,
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    monthLabel,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: secondaryColor,
-                    ),
-                  ),
-                  if (isTransferDay) ...[
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.directions_transit_outlined,
-                      size: 10,
-                      color: active
-                          ? AppColors.onNightAccent
-                          : AppColors.primary,
-                    ),
-                  ],
-                ],
-              ),
-            ],
           ),
         ),
       ),
