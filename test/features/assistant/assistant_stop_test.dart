@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:smart_travel_planner/features/assistant/widgets/assistant_stop_preview.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_travel_planner/features/assistant/services/assistant_tool_handler.dart';
+import 'package:smart_travel_planner/features/assistant/services/travel_assistant_service.dart';
+import 'package:smart_travel_planner/features/assistant/widgets/assistant_place_card.dart';
+import 'package:smart_travel_planner/features/assistant/widgets/assistant_stop_preview.dart';
 import 'package:smart_travel_planner/features/auth/services/auth_service.dart';
 import 'package:smart_travel_planner/features/itinerary/models/itinerary_models.dart';
 import 'package:smart_travel_planner/features/itinerary/services/local_itinerary_store.dart';
 import 'package:smart_travel_planner/features/itinerary/services/supabase_itinerary_service.dart';
 import 'package:smart_travel_planner/features/places/services/place_catalog_service.dart';
+import 'package:smart_travel_planner/features/places/screens/attraction_detail_page.dart';
+import 'package:smart_travel_planner/features/places/services/place_wishlist_store.dart';
+import 'package:smart_travel_planner/l10n/app_localizations.dart';
 
 class _Catalog extends PlaceCatalogService {
   @override
@@ -15,7 +22,17 @@ class _Catalog extends PlaceCatalogService {
     {'place_id': 'park', 'name': 'Park'},
     {'place_id': 'empty', 'name': ' ', 'category': 'Food'},
     {'place_id': 'reference', 'name': 'Saved Google place', 'category': 'Food'},
-    {'place_id': 'cafe', 'name': 'Market Cafe', 'category': 'Food'},
+    {
+      'place_id': 'ChITestCafe',
+      'name': 'Market Cafe',
+      'category': 'Food',
+      'state': 'Johor',
+      'latitude': 1.46,
+      'longitude': 103.76,
+      'operating_hours': {
+        'weekdayDescriptions': ['Monday: 9:00 AM – 5:00 PM'],
+      },
+    },
   ];
 }
 
@@ -69,6 +86,58 @@ void main() {
     expect(names, contains('Market Cafe'));
     expect(names, isNot(contains('Saved Google place')));
     expect(names, isNot(contains(' ')));
+  });
+
+  testWidgets('Assistant place details use Explore bookmarks and place data', (
+    tester,
+  ) async {
+    final assistant = TravelAssistantService.withClient(
+      MockClient((_) async => http.Response('', 500)),
+      geminiKey: '',
+    )..toolHandler = AssistantToolHandler(places: _Catalog());
+    final message = await assistant.askAssistant('Food near Johor Bahru');
+    final wishlist = PlaceWishlistStore(uid);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: AssistantPlaceCard(
+            place: message.places.singleWhere(
+              (place) => place.attraction.name == 'Market Cafe',
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Add to Plan'), findsNothing);
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+
+    final details = tester.widget<AttractionDetailPage>(
+      find.byType(AttractionDetailPage),
+    );
+    expect(details.attraction.name, 'Market Cafe');
+    expect(details.attraction.latitude, 1.46);
+    expect(details.attraction.longitude, 103.76);
+    expect(details.attraction.weekdayOpeningHours, [
+      'Monday: 9:00 AM – 5:00 PM',
+    ]);
+
+    await tester.tap(find.byIcon(Icons.bookmark_border_rounded).last);
+    await tester.pumpAndSettle();
+    expect((await wishlist.load()).single.xid, 'google_ChITestCafe');
+
+    Navigator.of(tester.element(find.byType(AttractionDetailPage))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.bookmark_rounded).last);
+    await tester.pumpAndSettle();
+    expect(await wishlist.load(), isEmpty);
   });
 
   test('Preview and cancellation leave the journal unchanged', () async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_travel_planner/features/profile/services/profile_preferences_service.dart';
@@ -13,15 +14,21 @@ import 'package:smart_travel_planner/core/theme/app_colors.dart';
 import 'package:smart_travel_planner/shared/utils/demo_feedback.dart';
 import 'package:smart_travel_planner/shared/data/malaysia_states.dart';
 import 'package:smart_travel_planner/features/itinerary/models/destination_leg.dart';
+import 'package:smart_travel_planner/features/itinerary/models/itinerary_models.dart';
 import 'package:smart_travel_planner/features/itinerary/models/trip_preferences.dart';
+import 'package:smart_travel_planner/features/itinerary/services/destination_covers.dart';
 import 'package:smart_travel_planner/features/itinerary/services/smart_itinerary_service.dart';
 import 'package:smart_travel_planner/features/itinerary/services/supabase_itinerary_service.dart';
 import 'package:smart_travel_planner/features/itinerary/services/transfer_manager.dart';
 import 'package:smart_travel_planner/features/itinerary/services/trip_preferences_service.dart';
+import 'package:smart_travel_planner/features/itinerary/widgets/destination_picker_sheet.dart';
+import 'package:smart_travel_planner/features/itinerary/widgets/map_starting_point_picker.dart';
 import 'package:smart_travel_planner/features/itinerary/widgets/modern_date_range_picker.dart';
 import 'package:smart_travel_planner/features/itinerary/widgets/multi_destination_picker_sheet.dart';
+import 'package:smart_travel_planner/features/itinerary/widgets/trip_cover.dart';
 import 'package:smart_travel_planner/features/home/models/spotlight_destination.dart';
 import 'itinerary_page.dart';
+import 'my_trips_screen.dart';
 import 'trip_selection_screen.dart';
 import 'package:smart_travel_planner/features/places/data/curated_attractions.dart';
 import 'package:smart_travel_planner/shared/models/travel_stop.dart';
@@ -35,14 +42,12 @@ class _DepartureSearch extends SearchDelegate<TravelStop?> {
   _DepartureSearch(
     this.options,
     this.destination, {
-    this.excluded = const {},
     this.forStartingPoint = false,
     GooglePlacesService? places,
   }) : _places = places ?? GooglePlacesService();
 
   final List<TravelStop> options;
   final String? destination;
-  final Set<String> excluded;
   final bool forStartingPoint;
   final GooglePlacesService _places;
   static final _curatedById = {
@@ -50,6 +55,7 @@ class _DepartureSearch extends SearchDelegate<TravelStop?> {
   };
   String? _requestedQuery;
   Future<List<TravelStop>>? _pendingResults;
+  String? _searchError;
   int _suggestionVersion = 0;
   final _locationStatus = ValueNotifier(_LocationStatus.idle);
 
@@ -67,27 +73,29 @@ class _DepartureSearch extends SearchDelegate<TravelStop?> {
       BackButton(onPressed: () => close(context, null));
 
   Future<List<TravelStop>> _search(String term, String state) async {
+    _searchError = null;
     final places = await _places.searchPlannerPlaces(query: term, state: state);
-    final stops = <TravelStop>[];
+    final inStateStops = <TravelStop>[];
+    final allStops = <TravelStop>[];
     for (final place in places) {
-      if (forStartingPoint &&
-          !GooglePlacesService.addressMatchesState(
-            place['formattedAddress'],
-            state,
-          )) {
-        continue;
-      }
       final stop = GooglePlacesService.convertGooglePlaceToStop(
         place: place,
         timeRange: '',
         durationLabel: '90 min',
       );
-      if (!excluded.contains(stop.placeId) &&
-          !excluded.contains(stop.title.toLowerCase())) {
-        stops.add(stop);
+      allStops.add(stop);
+      if (!forStartingPoint ||
+          GooglePlacesService.addressMatchesState(
+            place['formattedAddress'],
+            state,
+          )) {
+        inStateStops.add(stop);
       }
     }
-    return stops;
+    if (inStateStops.isEmpty && _places.lastError != null) {
+      _searchError = _places.lastError;
+    }
+    return forStartingPoint ? inStateStops : allStops;
   }
 
   @override
@@ -139,6 +147,7 @@ class _DepartureSearch extends SearchDelegate<TravelStop?> {
     final canSearch = query.trim().length >= 2 && destination != null;
     if (forStartingPoint) {
       if (canSearch) return buildResults(context);
+      _searchError = null;
       if (_requestedQuery != null) {
         _requestedQuery = null;
         _pendingResults = null;
@@ -189,9 +198,19 @@ class _DepartureSearch extends SearchDelegate<TravelStop?> {
                 ),
                 autocorrect: false,
                 enableSuggestions: false,
-                validator: (value) => _parseCoordinates(value) == null
-                    ? l.planManualOriginInvalidCoordinates
-                    : null,
+                validator: (value) {
+                  final parsed = _parseCoordinates(value);
+                  if (parsed == null) {
+                    return l.planManualOriginInvalidCoordinates;
+                  }
+                  if (forStartingPoint &&
+                      destination != null &&
+                      nearestMalaysiaState(LatLng(parsed.$1, parsed.$2)) !=
+                          destination) {
+                    return l.planChoosePlaceInState(destination!);
+                  }
+                  return null;
+                },
                 onSaved: (value) => coordinates = _parseCoordinates(value)!,
               ),
             ],
@@ -309,6 +328,23 @@ class _DepartureSearch extends SearchDelegate<TravelStop?> {
     return (latitude, longitude);
   }
 
+  Future<void> _pickOnMap(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    final navigationContext = navigator.context;
+    final point = await navigator.push<TravelStop>(
+      MaterialPageRoute(
+        builder: (_) => MapStartingPointPicker(
+          destinationState: destination,
+          initialLabel: query.trim(),
+          places: _places,
+        ),
+      ),
+    );
+    if (navigationContext.mounted && point != null) {
+      close(navigationContext, point);
+    }
+  }
+
   Widget _resultsList(
     BuildContext context,
     List<TravelStop> stops, {
@@ -316,24 +352,51 @@ class _DepartureSearch extends SearchDelegate<TravelStop?> {
     bool loading = false,
   }) {
     final seen = <String>{};
+    final l = context.l10n;
+    final needsDestinationHint =
+        forStartingPoint && destination == null && query.trim().length >= 2;
     return ListView(
       children: [
         if (forStartingPoint) _currentLocationTile(),
+        if (forStartingPoint)
+          ListTile(
+            leading: const Icon(Icons.map_outlined),
+            title: Text(l.planPickOnMap),
+            onTap: () => _pickOnMap(context),
+          ),
         if (searchOnline)
           ListTile(
             leading: const Icon(Icons.public),
-            title: Text(context.l10n.planSearchOnline),
+            title: Text(l.planSearchOnline),
             onTap: () => showResults(context),
           ),
         if (loading) const LinearProgressIndicator(),
+        if (needsDestinationHint)
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: Text(l.planSelectDestinationToSearch),
+          ),
+        if (!loading && _searchError != null)
+          ListTile(
+            leading: const Icon(Icons.cloud_off_outlined),
+            title: Text(_searchError!),
+            trailing: TextButton(
+              onPressed: () {
+                _requestedQuery = null;
+                _searchError = null;
+                showResults(context);
+              },
+              child: Text(l.planRetrySearch),
+            ),
+          ),
         for (final stop in stops)
           if (seen.add(stop.title.toLowerCase())) _placeResult(context, stop),
-        if (stops.isEmpty && !loading && !searchOnline)
-          ListTile(title: Text(context.l10n.planNoPlaces)),
+        if (stops.isEmpty && !loading && !searchOnline && _searchError == null)
+          ListTile(title: Text(l.planNoPlaces)),
         if (forStartingPoint)
           ListTile(
             leading: const Icon(Icons.add_location_alt_outlined),
-            title: Text(context.l10n.planAddManualOrigin),
+            title: Text(l.planAddManualOrigin),
             onTap: () => _addManualOrigin(context),
           ),
       ],
@@ -398,7 +461,7 @@ TravelStop _location((String, double, double) point) => TravelStop.fromJson({
   'opening_hours': 'Hours unverified',
 });
 
-enum _PlannerGroup { basics, who, dining, highlights }
+enum _PlannerGroup { basics, pace, highlights }
 
 enum PlanStep {
   destination,
@@ -412,12 +475,27 @@ enum PlanStep {
   generate,
 }
 
+/// Controller allowing a parent shell to confirm leaving [PlannerPage] when
+/// the user has unsaved trip selections.
+class PlannerLeaveController {
+  Future<bool> Function()? _onConfirmLeave;
+
+  /// Prompts for confirmation if needed and returns `true` when navigation
+  /// may proceed.
+  Future<bool> confirmLeave() async {
+    final handler = _onConfirmLeave;
+    if (handler == null) return true;
+    return handler();
+  }
+}
+
 class PlannerPage extends StatefulWidget {
   const PlannerPage({
     super.key,
     required this.onItineraryReady,
     this.onMyTripsTap,
     this.onContinueExisting,
+    this.leaveController,
     this.userId = 'guest',
     this.useModernPicker = false,
     @visibleForTesting this.enableTestingBypass = false,
@@ -438,6 +516,7 @@ class PlannerPage extends StatefulWidget {
   final VoidCallback onItineraryReady;
   final VoidCallback? onMyTripsTap;
   final VoidCallback? onContinueExisting;
+  final PlannerLeaveController? leaveController;
   final String userId;
   final bool useModernPicker;
   final bool enableTestingBypass;
@@ -469,19 +548,18 @@ class _PlannerPageState extends State<PlannerPage> {
   TimeOfDay? dailyEndTime;
   final Set<String> interests = <String>{};
   String budgetCategory = '';
+  static const _travelModeIcons = {
+    'Driving': Icons.directions_car_outlined,
+    'E-hailing': Icons.local_taxi_outlined,
+  };
   String travelMode = '';
-  String _transitMinutesInput = '';
-  int? get _transitPlanningMinutes {
-    final minutes = int.tryParse(_transitMinutesInput.trim(), radix: 10);
-    return minutes != null && minutes >= 1 && minutes <= 240 ? minutes : null;
-  }
 
   TravelStop? _departurePoint;
+  bool _returnToStartingPoint = false;
   TimeOfDay? _arrival;
   TimeOfDay? _departure;
   bool _airport = false;
   int _airportTransferMinutes = 0;
-  TravelerType _travelerType = TravelerType.solo;
   PaceCategory? _pace;
   PaceCategory get _selectedPace => _pace ?? PaceCategory.balanced;
   DietaryPreference _diet = DietaryPreference.unrestricted;
@@ -497,12 +575,34 @@ class _PlannerPageState extends State<PlannerPage> {
   ];
 
   Future<void> _chooseStartingPoint() async {
-    final state = destination;
-    final point = await showSearch<TravelStop?>(
+    final point = await _chooseStartingPointForState(destination);
+    if (!mounted || point == null) return;
+    if (_startingPointStateMismatch(point, destination) != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l10n.planChoosePlaceInState(destination!)),
+        ),
+      );
+      return;
+    }
+    setState(() => _departurePoint = point);
+  }
+
+  Future<TravelStop?> _chooseStartingPointForState(String? state) async {
+    final wishlist = await PlaceWishlistStore(widget.userId).load();
+    if (!mounted) return null;
+    final savedStops = [
+      ..._selectedScanPlaces,
+      for (final place in wishlist)
+        if (state == null || nearestMalaysiaState(place.point) == state)
+          _highlight(place),
+    ];
+    return showSearch<TravelStop?>(
       context: context,
       delegate: _DepartureSearch(
         [
           if (state == 'Kuala Lumpur') ..._klOrigins.map(_location),
+          ...savedStops,
           if (state != null)
             ...curatedAttractionsForState(state).map(_highlight),
         ],
@@ -511,9 +611,27 @@ class _PlannerPageState extends State<PlannerPage> {
         places: widget.startingPointPlaces,
       ),
     );
-    if (mounted && point != null) {
-      setState(() => _departurePoint = point);
+  }
+
+  String? _startingPointStateMismatch(TravelStop point, String? targetState) {
+    if (targetState == null || point.latitude == 0 || point.longitude == 0) {
+      return null;
     }
+    final originLatLng = LatLng(point.latitude, point.longitude);
+    final originState = nearestMalaysiaState(originLatLng);
+    if (originState == targetState) return null;
+    for (final state in malaysiaStatesData) {
+      if (state.name == targetState) {
+        final center = state.browseCenter;
+        final meters = const Distance().as(
+          LengthUnit.Meter,
+          originLatLng,
+          LatLng(center.latitude, center.longitude),
+        );
+        return meters > 60000 ? originState : null;
+      }
+    }
+    return null;
   }
 
   TravelStop _highlight(Attraction place) => TravelStop.fromJson({
@@ -547,40 +665,6 @@ class _PlannerPageState extends State<PlannerPage> {
           dataSource: place.googlePlaceId == null ? 'local' : 'google',
         ),
     ].where((stop) => seenNames.add(stop.title.trim().toLowerCase())).toList();
-  }
-
-  Future<void> _chooseHighlight() async {
-    if (_mustVisit.length >= 3) return;
-    final area = switch (destination) {
-      'Kuala Lumpur' => 'kl',
-      'Penang' => 'penang',
-      'Melaka' => 'melaka',
-      'Kedah' => 'langkawi',
-      'Perak' => 'ipoh',
-      _ => destination?.toLowerCase(),
-    };
-    final places = curatedMalaysianAttractions
-        .where(
-          (place) =>
-              (area == null || place.xid.startsWith('curated_${area}_')) &&
-              !_mustVisit.any((stop) => stop.placeId == place.xid),
-        )
-        .toList();
-    final point = await showSearch<TravelStop?>(
-      context: context,
-      delegate: _DepartureSearch(
-        places.map(_highlight).toList(),
-        destination,
-        excluded: {
-          for (final stop in _mustVisit) ...[
-            ?stop.placeId,
-            stop.title.toLowerCase(),
-          ],
-        },
-      ),
-    );
-    if (!mounted || point == null || _mustVisit.length >= 3) return;
-    setState(() => _mustVisit.add(point));
   }
 
   Future<List<Attraction>> _loadSavedPlaces() async {
@@ -768,6 +852,10 @@ class _PlannerPageState extends State<PlannerPage> {
 
   @override
   void dispose() {
+    _tripMidnightTimer?.cancel();
+    if (widget.leaveController?._onConfirmLeave == _confirmLeaveTab) {
+      widget.leaveController?._onConfirmLeave = null;
+    }
     _scanPlanPlaces.removeListener(_onScanPlanPlacesChanged);
     ProfilePreferencesService.instance.removeListener(_loadProfileDefaults);
     SupabaseItineraryService().removeListener(_onItineraryRepositoryChanged);
@@ -783,6 +871,31 @@ class _PlannerPageState extends State<PlannerPage> {
       _isCurrentPlanSaved = true;
       _hasPromptedPreviousSelection = true;
     }
+    if (widget.isVisible) unawaited(_loadTripsToContinue(refresh: false));
+  }
+
+  List<Itinerary> _savedTrips = const [];
+  Timer? _tripMidnightTimer;
+
+  Future<void> _loadTripsToContinue({bool refresh = true}) async {
+    final userId = widget.userId;
+    final trips = await SupabaseItineraryService().getSavedItineraries(
+      refresh: refresh,
+    );
+    if (!mounted || !widget.isVisible || userId != widget.userId) return;
+    setState(() => _savedTrips = trips);
+    if (trips.isNotEmpty) unawaited(DestinationCovers.instance.load());
+  }
+
+  void _scheduleTripMidnightRefresh() {
+    _tripMidnightTimer?.cancel();
+    if (!widget.isVisible) return;
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _tripMidnightTimer = Timer(midnight.difference(now), () {
+      setState(() {});
+      _scheduleTripMidnightRefresh();
+    });
   }
 
   String? _errorMessage;
@@ -796,6 +909,7 @@ class _PlannerPageState extends State<PlannerPage> {
   @override
   void initState() {
     super.initState();
+    widget.leaveController?._onConfirmLeave = _confirmLeaveTab;
     _scanPlanPlaces.addListener(_onScanPlanPlacesChanged);
     _scanPlanPlaces.load().then((_) {
       if (mounted) _applyScanPlaceDefaults();
@@ -803,6 +917,8 @@ class _PlannerPageState extends State<PlannerPage> {
     _lastKnownSaveRevision =
         SupabaseItineraryService().plannerDraftClearedRevision;
     SupabaseItineraryService().addListener(_onItineraryRepositoryChanged);
+    if (widget.isVisible) unawaited(_loadTripsToContinue());
+    _scheduleTripMidnightRefresh();
     _testingForm = widget.enableTestingBypass;
     if (!_testingForm) {
       ProfilePreferencesService.instance.addListener(_loadProfileDefaults);
@@ -833,7 +949,7 @@ class _PlannerPageState extends State<PlannerPage> {
       budgetCategory = widget.initialBudgetCategory!;
       _budgetConfirmed = true;
     }
-    if (widget.initialTravelMode != null) {
+    if (_travelModeIcons.containsKey(widget.initialTravelMode)) {
       travelMode = widget.initialTravelMode!;
       _modeConfirmed = true;
     }
@@ -848,8 +964,7 @@ class _PlannerPageState extends State<PlannerPage> {
       _activeStep = PlanStep.travelDates;
     } else if (!_paceConfirmed) {
       _activeStep = PlanStep.dailyPace;
-    } else if (travelMode.isEmpty ||
-        (travelMode == 'Public Transport' && _transitPlanningMinutes == null)) {
+    } else if (travelMode.isEmpty) {
       _activeStep = PlanStep.travelMode;
     } else if (budgetCategory.isEmpty) {
       _activeStep = PlanStep.budget;
@@ -872,12 +987,23 @@ class _PlannerPageState extends State<PlannerPage> {
   @override
   void didUpdateWidget(PlannerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.leaveController != widget.leaveController) {
+      if (oldWidget.leaveController?._onConfirmLeave == _confirmLeaveTab) {
+        oldWidget.leaveController?._onConfirmLeave = null;
+      }
+      widget.leaveController?._onConfirmLeave = _confirmLeaveTab;
+    }
     final hasNewSpotlight =
         widget.pendingSpotlightRequest != null &&
         widget.pendingSpotlightRequest!.id != _handledSpotlightRequestId &&
         widget.pendingSpotlightRequest!.id !=
             oldWidget.pendingSpotlightRequest?.id;
     final becameVisible = widget.isVisible && !oldWidget.isVisible;
+    if (widget.isVisible != oldWidget.isVisible) _scheduleTripMidnightRefresh();
+    if (becameVisible || widget.userId != oldWidget.userId) {
+      if (widget.userId != oldWidget.userId) _savedTrips = const [];
+      if (widget.isVisible) unawaited(_loadTripsToContinue());
+    }
     if (widget.isVisible && (hasNewSpotlight || becameVisible)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -956,9 +1082,8 @@ class _PlannerPageState extends State<PlannerPage> {
   Set<String> _inferInterestsFromScanPlaces(List<Attraction> places) {
     final result = <String>{};
     for (final place in places) {
-      final text =
-          '${place.category} ${place.description ?? ''} ${place.name}'
-              .toLowerCase();
+      final text = '${place.category} ${place.description ?? ''} ${place.name}'
+          .toLowerCase();
       if (text.contains('food') ||
           text.contains('restaurant') ||
           text.contains('cafe') ||
@@ -1022,8 +1147,85 @@ class _PlannerPageState extends State<PlannerPage> {
     return result;
   }
 
+  String? _scanPlaceState(Attraction place) {
+    if (place.point.latitude == 0 && place.point.longitude == 0) return null;
+    return nearestMalaysiaState(place.point);
+  }
+
+  List<String> get _selectedDestinationStates {
+    if (_planningMode == PlanningMode.multiDestination && _legs.isNotEmpty) {
+      return _legs.map((l) => l.stateName).toList();
+    }
+    final single = destination?.trim() ?? '';
+    if (single.isEmpty) return const [];
+    return [single];
+  }
+
+  bool _scanPlaceMatchesStates(Attraction place, List<String> states) {
+    if (states.isEmpty) return true;
+    final inferred = _scanPlaceState(place)?.toLowerCase();
+    if (inferred == null) return true;
+    for (final stateName in states) {
+      if (stateName.toLowerCase() == inferred) return true;
+      final area = switch (stateName) {
+        'Kuala Lumpur' => 'kl',
+        'Penang' => 'penang',
+        'Melaka' => 'melaka',
+        'Kedah' => 'langkawi',
+        'Perak' => 'ipoh',
+        _ => stateName.toLowerCase(),
+      };
+      if (place.xid.toLowerCase().contains(area)) return true;
+    }
+    return false;
+  }
+
+  List<Attraction> get _mismatchedScanPlaces {
+    final states = _selectedDestinationStates;
+    if (states.isEmpty) return const [];
+    return _scanPlanPlaces.places
+        .where((p) => !_scanPlaceMatchesStates(p, states))
+        .toList();
+  }
+
+  void _addStateToMultiCityRoute(String stateName) {
+    final currentStates = _selectedDestinationStates;
+    final combined = <String>[
+      ...currentStates,
+      if (!currentStates.any((s) => s.toLowerCase() == stateName.toLowerCase()))
+        stateName,
+    ];
+    if (combined.length < 2) return;
+    final totalDays = _datesConfirmed && _calculatedDays > 0
+        ? _calculatedDays
+        : (combined.length * 2).clamp(4, 30);
+    final rawLegs = combined
+        .map((s) => DestinationLeg.fromStateName(s))
+        .toList();
+    final distributedLegs = TransferManager.autoDistributeDays(
+      rawLegs,
+      totalDays,
+    );
+    final tempPrefs = TripPreferences(
+      planningMode: PlanningMode.multiDestination,
+      legs: distributedLegs,
+    );
+    setState(() {
+      _planningMode = PlanningMode.multiDestination;
+      _legs = distributedLegs;
+      destination = tempPrefs.effectiveDestinationLabel;
+      _destinationConfirmed = true;
+      _hasUserEditedDraft = true;
+      _errorMessage = null;
+      _highlightedEmptyFields.remove('destination');
+    });
+    _saveDraft();
+  }
+
   Widget _buildScanPlanPlacesCard({bool compact = false}) {
     final places = _scanPlanPlaces.places;
+    final selectedStates = _selectedDestinationStates;
+    final hasMismatch = _mismatchedScanPlaces.isNotEmpty;
     final l = context.l10n;
     return Container(
       key: const ValueKey('planner-scan-places-card'),
@@ -1031,7 +1233,11 @@ class _PlannerPageState extends State<PlannerPage> {
       decoration: BoxDecoration(
         color: AppColors.nightSurface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.line),
+        border: Border.all(
+          color: hasMismatch
+              ? AppColors.warning.withValues(alpha: 0.55)
+              : AppColors.line,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1084,32 +1290,102 @@ class _PlannerPageState extends State<PlannerPage> {
             ),
           ],
           const SizedBox(height: 8),
-          for (final place in places)
-            ListTile(
-              key: ValueKey('plan-scan-place-${place.xid}'),
-              dense: compact,
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(
-                Icons.place_outlined,
-                color: AppColors.primary,
-              ),
-              title: Text(
-                place.name,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
-              ),
-              subtitle: Text(
-                place.category,
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
-              trailing: IconButton(
-                tooltip: l.removeStop,
-                onPressed: () => _scanPlanPlaces.remove(place.xid),
-                icon: const Icon(Icons.close, size: 18),
-              ),
+          for (final place in places) ...[
+            Builder(
+              builder: (context) {
+                final isMismatched =
+                    selectedStates.isNotEmpty &&
+                    !_scanPlaceMatchesStates(place, selectedStates);
+                final placeState = isMismatched ? _scanPlaceState(place) : null;
+                return ListTile(
+                  key: ValueKey('plan-scan-place-${place.xid}'),
+                  dense: compact,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    isMismatched
+                        ? Icons.warning_amber_rounded
+                        : Icons.place_outlined,
+                    color: isMismatched ? AppColors.warning : AppColors.primary,
+                  ),
+                  title: Text(
+                    place.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (place.category.isNotEmpty)
+                        Text(
+                          place.category,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      if (isMismatched) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          placeState != null
+                              ? 'In $placeState · Outside ${selectedStates.join(' • ')}'
+                              : 'Outside ${selectedStates.join(' • ')}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                        if (placeState != null && !compact) ...[
+                          const SizedBox(height: 6),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _addStateToMultiCityRoute(placeState),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.nightAccentContainer,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: AppColors.primary.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                '+ Add $placeState to route',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ],
+                  ),
+                  trailing: IconButton(
+                    tooltip: l.removeStop,
+                    onPressed: () {
+                      _scanPlanPlaces.remove(place.xid);
+                      if (_mismatchedScanPlaces.isEmpty &&
+                          _errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
+                );
+              },
             ),
+          ],
         ],
       ),
     );
@@ -1145,7 +1421,6 @@ class _PlannerPageState extends State<PlannerPage> {
   }
 
   bool _profilePaceOverridden = false;
-  bool _profileDietOverridden = false;
   bool _profileBudgetOverridden = false;
 
   Future<void> _loadProfileDefaults() async {
@@ -1154,7 +1429,7 @@ class _PlannerPageState extends State<PlannerPage> {
     final preferences = result.preferences!;
     setState(() {
       if (!_paceConfirmed && !_profilePaceOverridden) _pace = preferences.pace;
-      if (!_profileDietOverridden) _diet = preferences.diet;
+      _diet = preferences.diet;
       if (!_budgetConfirmed && !_profileBudgetOverridden) {
         budgetCategory = preferences.budget.plannerValue;
       }
@@ -1207,9 +1482,10 @@ class _PlannerPageState extends State<PlannerPage> {
             _datesConfirmed = data['datesConfirmed'] == true;
             _hubSelectedExplicitly = data['hubSelectedExplicitly'] == true;
             _hasUserEditedDraft = true;
-            if (data['travelMode'] is String) {
-              travelMode = data['travelMode'] as String;
-            }
+            final savedTravelMode = data['travelMode'];
+            travelMode = _travelModeIcons.containsKey(savedTravelMode)
+                ? savedTravelMode as String
+                : '';
             if (data['budgetCategory'] is String) {
               budgetCategory = data['budgetCategory'] as String;
             }
@@ -1546,9 +1822,16 @@ class _PlannerPageState extends State<PlannerPage> {
 
       _hasPromptedPreviousSelection = true;
 
-      final destName = destination ?? context.l10n.destination;
-      final datesSummary = travelDates != null ? ' ($_travelDateLabel)' : '';
-      final fullSummary = '$destName$datesSummary';
+      final destLabel = _visibleDestinationLabel.isNotEmpty
+          ? _visibleDestinationLabel
+          : destination;
+      final destText = destLabel ?? '';
+      final fullSummary = switch ((destText.isNotEmpty, travelDates != null)) {
+        (true, true) => '$destText ($_travelDateLabel)',
+        (true, false) => destText,
+        (false, true) => _travelDateLabel,
+        (false, false) => context.l10n.destination,
+      };
 
       final shouldReset = await showDialog<bool>(
         context: context,
@@ -1556,20 +1839,29 @@ class _PlannerPageState extends State<PlannerPage> {
         builder: (dialogContext) => AlertDialog(
           backgroundColor: AppColors.nightSurface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(24),
             side: const BorderSide(color: AppColors.line),
           ),
-          icon: Container(
-            width: 50,
-            height: 50,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.restore_outlined,
-              color: AppColors.primary,
-              size: 26,
+          iconPadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+          titlePadding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          icon: Center(
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: const Icon(
+                Icons.restore_rounded,
+                color: AppColors.primary,
+                size: 24,
+              ),
             ),
           ),
           title: Text(
@@ -1590,47 +1882,54 @@ class _PlannerPageState extends State<PlannerPage> {
               height: 1.5,
             ),
           ),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
-            OutlinedButton(
-              key: const ValueKey('plan-prompt-redo-btn'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.red.shade400,
-                side: BorderSide(
-                  color: Colors.red.shade400.withValues(alpha: 0.5),
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-              ),
-              child: Text(
-                context.l10n.planStartOver,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            FilledButton(
-              key: const ValueKey('plan-prompt-continue-btn'),
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.nightCanvas,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-              ),
-              child: Text(
-                context.l10n.planContinueExisting,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+            SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton(
+                    key: const ValueKey('plan-prompt-continue-btn'),
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: AppColors.nightCanvas,
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      context.l10n.planContinueExisting,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    key: const ValueKey('plan-prompt-redo-btn'),
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade300,
+                      side: BorderSide(
+                        color: Colors.red.shade400.withValues(alpha: 0.35),
+                      ),
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      context.l10n.planStartOver,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1640,10 +1939,169 @@ class _PlannerPageState extends State<PlannerPage> {
       if (shouldReset == true && mounted) {
         _resetPlanToCleanSlate();
       } else if (shouldReset == false && mounted) {
+        _advanceToStep(_nextResumeStep());
         widget.onContinueExisting?.call();
       }
     } finally {
       _isCheckingPreviousSelection = false;
+    }
+  }
+
+  PlanStep _nextResumeStep() {
+    if (!_destinationConfirmed) return PlanStep.destination;
+    if (!_datesConfirmed) return PlanStep.travelDates;
+    if (!_logisticsConfirmed) return PlanStep.tripLogistics;
+    if (!_travelersConfirmed) return PlanStep.travelerPreferences;
+    if (!_paceConfirmed) return PlanStep.dailyPace;
+    if (!_modeConfirmed) return PlanStep.travelMode;
+    if (!_budgetConfirmed) return PlanStep.budget;
+    return PlanStep.interests;
+  }
+
+  bool get _hasUnsavedLeaveSelections =>
+      !_isCurrentPlanSaved &&
+      (_hasEditableDraft ||
+          _scanPlanPlaces.places.isNotEmpty ||
+          _budgetConfirmed ||
+          _profileBudgetOverridden ||
+          _paceConfirmed ||
+          _profilePaceOverridden);
+
+  bool _isConfirmingLeave = false;
+
+  Future<bool> _confirmLeaveTab() async {
+    if (!mounted || !_hasUnsavedLeaveSelections) return true;
+    if (_isConfirmingLeave) return false;
+    _isConfirmingLeave = true;
+    try {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppColors.nightSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: const BorderSide(color: AppColors.line),
+          ),
+          iconPadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+          titlePadding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+          icon: Center(
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: const Icon(
+                Icons.edit_note_rounded,
+                color: AppColors.primary,
+                size: 24,
+              ),
+            ),
+          ),
+          title: Text(
+            context.l10n.planLeaveTitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.ink,
+              fontWeight: FontWeight.w700,
+              fontSize: 18,
+            ),
+          ),
+          content: Text(
+            context.l10n.planLeaveMessage,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 14,
+              height: 1.5,
+            ),
+          ),
+          actions: [
+            SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton(
+                    key: const ValueKey('plan-leave-keep-btn'),
+                    onPressed: () => Navigator.of(dialogContext).pop('keep'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: AppColors.nightCanvas,
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      context.l10n.planLeaveKeepDraft,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    key: const ValueKey('plan-leave-discard-btn'),
+                    onPressed: () => Navigator.of(dialogContext).pop('discard'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade300,
+                      side: BorderSide(
+                        color: Colors.red.shade400.withValues(alpha: 0.35),
+                      ),
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      context.l10n.planLeaveDiscard,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const ValueKey('plan-leave-stay-btn'),
+                    onPressed: () => Navigator.of(dialogContext).pop('stay'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.muted,
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Text(
+                      context.l10n.planLeaveStay,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      if (choice == 'discard' && mounted) {
+        _resetPlanToCleanSlate(showFeedback: false);
+        return true;
+      }
+      if (choice == 'keep') {
+        _hasPromptedPreviousSelection = true;
+        return true;
+      }
+      return false;
+    } finally {
+      _isConfirmingLeave = false;
     }
   }
 
@@ -1689,7 +2147,7 @@ class _PlannerPageState extends State<PlannerPage> {
     }
   }
 
-  void _resetPlanToCleanSlate() {
+  void _resetPlanToCleanSlate({bool showFeedback = true}) {
     setState(() {
       destination = null;
       _planningMode = PlanningMode.singleDestination;
@@ -1699,16 +2157,20 @@ class _PlannerPageState extends State<PlannerPage> {
       _hubSelectedExplicitly = false;
       travelDates = null;
       _departurePoint = null;
+      _returnToStartingPoint = false;
+      _arrival = null;
+      _departure = null;
+      _airport = false;
+      _airportTransferMinutes = 0;
       _mustVisit.clear();
       dailyStartTime = const TimeOfDay(hour: 8, minute: 0);
       dailyEndTime = const TimeOfDay(hour: 22, minute: 0);
       travelMode = 'Driving';
-      _transitMinutesInput = '';
       budgetCategory = '';
       interests.clear();
-      _travelerType = TravelerType.solo;
-      _pace = PaceCategory.balanced;
-      _diet = DietaryPreference.unrestricted;
+      _pace = null;
+      _profilePaceOverridden = false;
+      _profileBudgetOverridden = false;
 
       _destinationConfirmed = false;
       _datesConfirmed = false;
@@ -1724,9 +2186,13 @@ class _PlannerPageState extends State<PlannerPage> {
       _highlightedEmptyFields.clear();
       _isCurrentPlanSaved = false;
       _hasPromptedPreviousSelection = false;
+      _scanAutoFilled = false;
     });
 
+    _scanPlanPlaces.clear();
     _clearSavedDraft();
+
+    if (!showFeedback) return;
 
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1765,106 +2231,271 @@ class _PlannerPageState extends State<PlannerPage> {
     );
   }
 
-  Future<void> _pickDestination() async {
-    final selected = await showModalBottomSheet<String>(
+  Future<bool> _confirmShortMultiCity(int days) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.nightSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: AppColors.line),
+        ),
+        iconPadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+        titlePadding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+        contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+        icon: Center(
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.25),
+              ),
+            ),
+            child: const Icon(
+              Icons.route_outlined,
+              color: AppColors.primary,
+              size: 24,
+            ),
+          ),
+        ),
+        title: Text(
+          context.l10n.multiCityShortTripTitle,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: AppColors.ink,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+          ),
+        ),
+        content: Text(
+          context.l10n.multiCityShortTripMessage(days),
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: AppColors.muted,
+            fontSize: 14,
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton(
+                  key: const ValueKey('multi-city-short-confirm-btn'),
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: AppColors.nightCanvas,
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: Text(
+                    context.l10n.multiCityContinueAnyway,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  key: const ValueKey('multi-city-short-cancel-btn'),
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.ink,
+                    side: const BorderSide(color: AppColors.line),
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: Text(
+                    context.l10n.multiCityChooseSingle,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
+  Future<void> _pickDestination({bool openInMultiCityMode = false}) async {
+    final result = await showModalBottomSheet<DestinationPickerResult>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (context) {
         return DraggableScrollableSheet(
           expand: false,
-          initialChildSize: 0.65,
-          minChildSize: 0.4,
-          maxChildSize: 0.9,
+          initialChildSize: 0.78,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
           builder: (context, scrollController) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: Text(
-                    context.l10n.selectDestination,
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.pop(context, '__MULTI_CITY__'),
-                      icon: const Icon(Icons.route_outlined, size: 18),
-                      label: const Text(
-                        'Multi-City Tour (All States)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: ListView.separated(
-                    controller: scrollController,
-                    itemCount: malaysiaStates.length,
-                    separatorBuilder: (_, _) => const Divider(
-                      height: 1,
-                      indent: 20,
-                      endIndent: 20,
-                      color: AppColors.line,
-                    ),
-                    itemBuilder: (context, index) {
-                      final state = malaysiaStates[index];
-                      final isSelected = state == destination;
-                      return ListTile(
-                        title: Text(
-                          state,
-                          style: TextStyle(
-                            fontWeight: isSelected
-                                ? FontWeight.w800
-                                : FontWeight.w600,
-                            color: isSelected
-                                ? AppColors.primary
-                                : AppColors.ink,
-                          ),
-                        ),
-                        trailing: isSelected
-                            ? const Icon(Icons.check, color: AppColors.primary)
-                            : null,
-                        onTap: () => Navigator.pop(context, state),
-                      );
-                    },
-                  ),
-                ),
-              ],
+            return DestinationPickerSheet(
+              scrollController: scrollController,
+              selectedDestination: destination,
+              calculatedDays: _calculatedDays,
+              initialMultiCityMode:
+                  openInMultiCityMode ||
+                  _planningMode == PlanningMode.multiDestination,
+              initialMultiCityStates:
+                  _planningMode == PlanningMode.multiDestination
+                  ? _legs.map((leg) => leg.stateName).toList()
+                  : const [],
             );
           },
         );
       },
     );
 
-    if (mounted && selected == '__MULTI_CITY__') {
-      await _openMultiCityEditor();
-      return;
-    }
+    if (!mounted || result == null) return;
 
-    if (mounted && selected != null) {
-      setState(() {
-        if (destination != selected ||
-            _planningMode == PlanningMode.multiDestination) {
+    final mismatched = _scanPlanPlaces.places
+        .where((p) => !_scanPlaceMatchesStates(p, result.states))
+        .toList();
+    if (mismatched.isNotEmpty) {
+      final first = mismatched.first;
+      final placeState = _scanPlaceState(first);
+      final destLabel = result.states.join(' • ');
+      final action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppColors.nightSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: AppColors.line),
+          ),
+          title: Text(
+            'Scanned place outside $destLabel',
+            style: const TextStyle(
+              color: AppColors.ink,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: Text(
+            '${first.name}${mismatched.length > 1 ? ' (+${mismatched.length - 1} more)' : ''} is in ${placeState ?? 'another state'}. Remove it for this trip, or keep both as a Multi-City route?',
+            style: const TextStyle(color: AppColors.muted, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop('cancel'),
+              child: Text(context.l10n.cancel),
+            ),
+            if (placeState != null)
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop('multi'),
+                child: const Text(
+                  'Keep both (Multi-City)',
+                  style: TextStyle(color: AppColors.primary),
+                ),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop('remove'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.onNightAccent,
+              ),
+              child: const Text('Remove & switch'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null || action == 'cancel') return;
+      if (action == 'remove') {
+        for (final p in mismatched) {
+          _scanPlanPlaces.remove(p.xid);
+        }
+      } else if (action == 'multi' && placeState != null) {
+        final merged = <String>[
+          ...result.states,
+          if (!result.states.any(
+            (s) => s.toLowerCase() == placeState.toLowerCase(),
+          ))
+            placeState,
+        ];
+        final totalDays = _datesConfirmed && _calculatedDays > 0
+            ? _calculatedDays
+            : (merged.length * 2).clamp(4, 30);
+        final rawLegs = merged
+            .map((s) => DestinationLeg.fromStateName(s))
+            .toList();
+        final distributedLegs = TransferManager.autoDistributeDays(
+          rawLegs,
+          totalDays,
+        );
+        final tempPrefs = TripPreferences(
+          planningMode: PlanningMode.multiDestination,
+          legs: distributedLegs,
+        );
+        setState(() {
+          _planningMode = PlanningMode.multiDestination;
+          _legs = distributedLegs;
+          destination = tempPrefs.effectiveDestinationLabel;
+          _destinationConfirmed = true;
+          _hubSelectedExplicitly = false;
+          _hasUserEditedDraft = true;
           _departurePoint = null;
           _mustVisit.clear();
+          _errorMessage = null;
+          _highlightedEmptyFields.remove('destination');
+          _activeStep = (_datesConfirmed && _calculatedDays <= 30)
+              ? PlanStep.tripLogistics
+              : PlanStep.travelDates;
+        });
+        _saveDraft();
+        return;
+      }
+    }
+
+    if (result.isMultiCity) {
+      if (travelDates != null && _calculatedDays < 4) {
+        final proceed = await _confirmShortMultiCity(_calculatedDays);
+        if (!mounted) return;
+        if (!proceed) {
+          await _pickDestination();
+          return;
         }
-        _planningMode = PlanningMode.singleDestination;
-        _legs = [
-          DestinationLeg.fromStateName(
-            selected,
-            allocatedDays: _datesConfirmed ? _calculatedDays : 3,
-          ),
-        ];
-        destination = selected;
+      }
+
+      final totalDays = _datesConfirmed && _calculatedDays > 0
+          ? _calculatedDays
+          : (result.states.length * 2).clamp(4, 30);
+      final rawLegs = result.states
+          .map((stateName) => DestinationLeg.fromStateName(stateName))
+          .toList();
+      final distributedLegs = TransferManager.autoDistributeDays(
+        rawLegs,
+        totalDays,
+      );
+      final tempPrefs = TripPreferences(
+        planningMode: PlanningMode.multiDestination,
+        legs: distributedLegs,
+      );
+
+      setState(() {
+        _planningMode = PlanningMode.multiDestination;
+        _legs = distributedLegs;
+        destination = tempPrefs.effectiveDestinationLabel;
         _destinationConfirmed = true;
         _hubSelectedExplicitly = false;
         _hasUserEditedDraft = true;
+        _departurePoint = null;
+        _mustVisit.clear();
         _errorMessage = null;
         _highlightedEmptyFields.remove('destination');
         if (_datesConfirmed && _calculatedDays <= 30) {
@@ -1874,7 +2505,36 @@ class _PlannerPageState extends State<PlannerPage> {
         }
       });
       _saveDraft();
+      return;
     }
+
+    final selected = result.states.first;
+    setState(() {
+      if (destination != selected ||
+          _planningMode == PlanningMode.multiDestination) {
+        _departurePoint = null;
+        _mustVisit.clear();
+      }
+      _planningMode = PlanningMode.singleDestination;
+      _legs = [
+        DestinationLeg.fromStateName(
+          selected,
+          allocatedDays: _datesConfirmed ? _calculatedDays : 3,
+        ),
+      ];
+      destination = selected;
+      _destinationConfirmed = true;
+      _hubSelectedExplicitly = false;
+      _hasUserEditedDraft = true;
+      _errorMessage = null;
+      _highlightedEmptyFields.remove('destination');
+      if (_datesConfirmed && _calculatedDays <= 30) {
+        _activeStep = PlanStep.tripLogistics;
+      } else {
+        _activeStep = PlanStep.travelDates;
+      }
+    });
+    _saveDraft();
   }
 
   Future<void> _pickTravelDates() async {
@@ -1973,6 +2633,25 @@ class _PlannerPageState extends State<PlannerPage> {
       _advanceToStep(PlanStep.destination);
       return;
     }
+    final mismatchedScan = _mismatchedScanPlaces;
+    if (mismatchedScan.isNotEmpty) {
+      final place = mismatchedScan.first;
+      final placeState = _scanPlaceState(place) ?? 'another state';
+      setState(() {
+        _errorMessage =
+            '${place.name} ($placeState) is outside your selected destination. Remove it or add $placeState to your route.';
+      });
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          0,
+          duration: _testingForm
+              ? Duration.zero
+              : const Duration(milliseconds: 400),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
     if (_isGenerating) return;
     demoHaptic();
     setState(() {
@@ -1999,15 +2678,17 @@ class _PlannerPageState extends State<PlannerPage> {
       interests: interests.toList(),
       budgetCategory: budgetCategory,
       travelMode: travelMode,
-      transitPlanningMinutes: _transitPlanningMinutes,
       departurePoint: _departurePoint,
+      returnToStartingPoint:
+          (_departurePoint != null ||
+              _legs.any((l) => l.accommodation != null)) &&
+          _returnToStartingPoint,
       arrivalTime: _arrival,
       departureTime: _departure,
       departureBufferMinutes: _airport ? 180 : 60,
       departureTransferMinutes: _airport && _departure != null
           ? _airportTransferMinutes
           : 0,
-      travelerType: _travelerType,
       paceCategory: _selectedPace,
       dietaryPreference: _diet,
       mustVisitPlaces: List.unmodifiable([
@@ -2074,8 +2755,11 @@ class _PlannerPageState extends State<PlannerPage> {
         return;
       }
       TripPreferencesService.activate(currentPrefs);
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
+      await _clearSavedDraft();
+      if (!mounted) return;
+
+      final editPreferences = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
           builder: (context) => Scaffold(
             backgroundColor: AppColors.nightCanvas,
             appBar: AppBar(
@@ -2084,7 +2768,7 @@ class _PlannerPageState extends State<PlannerPage> {
                 IconButton(
                   tooltip: context.l10n.planEditPreferences,
                   icon: const Icon(Icons.tune),
-                  onPressed: () => Navigator.of(context).maybePop(),
+                  onPressed: () => Navigator.of(context).pop(true),
                 ),
               ],
             ),
@@ -2095,6 +2779,13 @@ class _PlannerPageState extends State<PlannerPage> {
           ),
         ),
       );
+      if (!mounted) return;
+      if (editPreferences == true) {
+        await _saveDraft();
+      } else {
+        _resetPlanToCleanSlate(showFeedback: false);
+        if (_scrollController.hasClients) _scrollController.jumpTo(0);
+      }
     } catch (_) {
       if (mounted) {
         setState(
@@ -2235,176 +2926,232 @@ class _PlannerPageState extends State<PlannerPage> {
 
   Widget _tripPickerTile({
     required String label,
+    required IconData icon,
     String? detail,
     required VoidCallback onTap,
     VoidCallback? onClear,
   }) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.scaffoldBackgroundColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        minTileHeight: 56,
-        title: Text(label),
-        subtitle: detail == null ? null : Text(detail),
-        onTap: onTap,
-        trailing: onClear == null
-            ? const Icon(Icons.expand_more)
-            : IconButton(
-                icon: const Icon(Icons.clear),
+    final hasValue = detail != null;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: hasValue
+              ? AppColors.primary.withValues(alpha: 0.08)
+              : AppColors.nightCanvas,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: hasValue
+                ? AppColors.primary.withValues(alpha: 0.45)
+                : AppColors.line,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: hasValue ? AppColors.primary : AppColors.muted,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    detail ?? 'Optional',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: hasValue ? FontWeight.w700 : FontWeight.w500,
+                      color: hasValue ? AppColors.ink : AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (onClear != null)
+              IconButton(
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: AppColors.muted,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                 tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
                 onPressed: onClear,
+              )
+            else
+              const Icon(
+                Icons.expand_more_rounded,
+                size: 18,
+                color: AppColors.muted,
               ),
+          ],
+        ),
       ),
     );
   }
 
   List<Widget> _extraFields(_PlannerGroup group) {
     final l = context.l10n;
-    Widget cards<T>(
-      String title,
-      List<T> values,
-      List<String> labels,
-      T? value,
-      ValueChanged<T> select, {
-      List<IconData>? icons,
-      bool twoColumns = false,
-    }) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _PlanLabel(title),
+    return switch (group) {
+      _PlannerGroup.basics => [
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final sideBySide =
+                constraints.maxWidth >= 300 &&
+                MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+            Widget buildTimeCard(bool arrival) {
+              final current = arrival ? _arrival : _departure;
+              return _tripPickerTile(
+                label: arrival ? l.planArrival : l.planDeparture,
+                icon: arrival
+                    ? Icons.flight_land_rounded
+                    : Icons.flight_takeoff_rounded,
+                detail: current?.format(context),
+                onClear: current == null
+                    ? null
+                    : () => setState(() {
+                        if (arrival) {
+                          _arrival = null;
+                        } else {
+                          _departure = null;
+                          _airport = false;
+                        }
+                      }),
+                onTap: () async {
+                  final selected = await showTimePicker(
+                    context: context,
+                    initialTime:
+                        current ??
+                        TimeOfDay(hour: arrival ? 12 : 18, minute: 0),
+                  );
+                  if (!mounted || selected == null) return;
+                  setState(() {
+                    if (arrival) {
+                      _arrival = selected;
+                    } else {
+                      _departure = selected;
+                    }
+                  });
+                },
+              );
+            }
+
+            if (sideBySide) {
+              return Row(
+                children: [
+                  Expanded(child: buildTimeCard(true)),
+                  const SizedBox(width: 8),
+                  Expanded(child: buildTimeCard(false)),
+                ],
+              );
+            }
+            return Column(
+              children: [
+                buildTimeCard(true),
+                const SizedBox(height: 8),
+                buildTimeCard(false),
+              ],
+            );
+          },
+        ),
+        if (_departure != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: AppColors.nightCanvas,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: Text(
+                    l.planAirport,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  value: _airport,
+                  activeThumbColor: AppColors.primary,
+                  onChanged: (value) => setState(() => _airport = value),
+                ),
+                if (_airport)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: DropdownButtonFormField<int>(
+                      initialValue: _airportTransferMinutes,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: l.planAirportTransfer,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 0,
+                          child: Text(l.planUndecided),
+                        ),
+                        for (var minutes = 15; minutes <= 240; minutes += 15)
+                          DropdownMenuItem(
+                            value: minutes,
+                            child: Text(
+                              l.valueMin(context.localNumber(minutes)),
+                            ),
+                          ),
+                      ],
+                      onChanged: (minutes) {
+                        if (minutes != null) {
+                          setState(() => _airportTransferMinutes = minutes);
+                        }
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+      _PlannerGroup.pace => [
+        _PlanLabel(l.planPace),
         const SizedBox(height: 8),
         _SelectionCardLayout(
-          twoColumns: twoColumns,
           children: [
-            for (var i = 0; i < values.length; i++)
+            for (final (pace, label) in [
+              (PaceCategory.relaxed, l.planRelaxed),
+              (PaceCategory.balanced, l.planBalanced),
+              (PaceCategory.packed, l.planPacked),
+            ])
               _SelectionCard(
-                label: labels[i],
-                icon: icons?[i],
-                selected: value == values[i],
-                onTap: () => setState(() => select(values[i])),
+                label: label,
+                selected: _selectedPace == pace,
+                onTap: () => setState(() {
+                  _profilePaceOverridden = true;
+                  _pace = pace;
+                }),
               ),
           ],
         ),
         const SizedBox(height: 16),
-      ],
-    );
-    return switch (group) {
-      _PlannerGroup.basics => [
-        for (final arrival in [true, false]) ...[
-          const SizedBox(height: 8),
-          _tripPickerTile(
-            label: arrival ? l.planArrival : l.planDeparture,
-            detail: (arrival ? _arrival : _departure)?.format(context),
-            onClear: (arrival ? _arrival : _departure) == null
-                ? null
-                : () => setState(() {
-                    if (arrival) {
-                      _arrival = null;
-                    } else {
-                      _departure = null;
-                      _airport = false;
-                    }
-                  }),
-            onTap: () async {
-              final selected = await showTimePicker(
-                context: context,
-                initialTime:
-                    (arrival ? _arrival : _departure) ??
-                    TimeOfDay(hour: arrival ? 12 : 18, minute: 0),
-              );
-              if (!mounted || selected == null) return;
-              setState(() {
-                if (arrival) {
-                  _arrival = selected;
-                } else {
-                  _departure = selected;
-                }
-              });
-            },
-          ),
-        ],
-        if (_departure != null)
-          SwitchListTile(
-            title: Text(l.planAirport),
-            value: _airport,
-            onChanged: (value) => setState(() => _airport = value),
-          ),
-        if (_departure != null && _airport)
-          DropdownButtonFormField<int>(
-            initialValue: _airportTransferMinutes,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: l.planAirportTransfer),
-            items: [
-              DropdownMenuItem(value: 0, child: Text(l.planUndecided)),
-              for (var minutes = 15; minutes <= 240; minutes += 15)
-                DropdownMenuItem(
-                  value: minutes,
-                  child: Text(l.valueMin(context.localNumber(minutes))),
-                ),
-            ],
-            onChanged: (minutes) {
-              if (minutes != null) {
-                setState(() => _airportTransferMinutes = minutes);
-              }
-            },
-          ),
-        const SizedBox(height: 8),
-        Text(l.planLocalTime, style: Theme.of(context).textTheme.bodySmall),
-      ],
-      _PlannerGroup.who => [
-        cards(
-          l.planTravelers,
-          TravelerType.values,
-          [
-            l.planSolo,
-            l.planCouple,
-            l.planFamilyType,
-            l.planFriends,
-            l.planSeniors,
-          ],
-          _travelerType,
-          (value) => _travelerType = value,
-          twoColumns: true,
-          icons: const [
-            Icons.person_outline,
-            Icons.people_outline,
-            Icons.family_restroom_outlined,
-            Icons.groups_outlined,
-            Icons.elderly_outlined,
-          ],
-        ),
-        cards(
-          l.planPace,
-          PaceCategory.values,
-          [l.planRelaxed, l.planBalanced, l.planPacked],
-          _selectedPace,
-          (value) {
-            _profilePaceOverridden = true;
-            _pace = value;
-          },
-        ),
-      ],
-      _PlannerGroup.dining => [
-        cards(
-          l.planDiet,
-          DietaryPreference.values,
-          [
-            l.planNoRestriction,
-            l.planHalal,
-            l.planVegetarian,
-            l.planStreetFood,
-          ],
-          _diet,
-          (value) {
-            _profileDietOverridden = true;
-            _diet = value;
-          },
-        ),
       ],
       _PlannerGroup.highlights => [
         ExpansionTile(
@@ -2486,25 +3233,6 @@ class _PlannerPageState extends State<PlannerPage> {
                         ),
                       ),
                     ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('plan-search-highlight-btn'),
-                      onPressed: _mustVisit.length >= 3
-                          ? null
-                          : _chooseHighlight,
-                      icon: const Icon(Icons.search_rounded, size: 17),
-                      label: Text(l.planSearchAttractions),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.ink,
-                        side: const BorderSide(color: AppColors.line),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
                 if (_mustVisit.isNotEmpty) ...[
@@ -2538,8 +3266,129 @@ class _PlannerPageState extends State<PlannerPage> {
     };
   }
 
+  Widget? _buildCurrentTripCard() {
+    if (!widget.isVisible) return null;
+    final now = DateTime.now();
+    final generated = TripPreferencesService.storedPreferences;
+    final isCurrentGenerated =
+        generated?.destination != null &&
+        TripPreferencesService.activeItineraryId == null &&
+        tripPeriod(generated?.startDate, generated?.numberOfDays ?? 3, now) ==
+            TripPeriod.current;
+    final current = isCurrentGenerated
+        ? null
+        : _savedTrips
+              .map((item) => (item: item, summary: item.toSavedTrip()))
+              .where(
+                (trip) =>
+                    tripPeriod(
+                      trip.summary.startsOn,
+                      trip.summary.totalDays,
+                      now,
+                    ) ==
+                    TripPeriod.current,
+              )
+              .firstOrNull;
+    if (!isCurrentGenerated && current == null) return null;
+
+    final start = current?.summary.startsOn ?? generated!.startDate!;
+    final dayIndex = calendarDay(now) - calendarDay(start);
+    final totalDays =
+        current?.summary.totalDays ?? generated?.numberOfDays ?? 3;
+    final region = current?.summary.destination ?? generated!.destination!;
+    final legs = current != null
+        ? current.item.preferences?.legs ?? []
+        : generated!.legs;
+    final title =
+        current?.summary.title ?? context.tr('$region Custom Schedule');
+    void openTrip() {
+      unawaited(
+        Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (routeContext) => MyTripsScreen(
+              initialItineraryId: current?.item.itineraryId,
+              initialDayIndex: dayIndex,
+              onBackTap: () => Navigator.of(routeContext).pop(),
+              onPlanTap: () => Navigator.of(routeContext).pop(),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          context.l10n.coverCurrent,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Card(
+          margin: EdgeInsets.zero,
+          color: AppColors.nightSurface,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: AppColors.nightLine),
+          ),
+          child: InkWell(
+            onTap: openTrip,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox.square(
+                      dimension: 64,
+                      child: TripCover(
+                        destination: DestinationCovers.primary(region, legs),
+                        region:
+                            DestinationCovers.firstLeg(legs)?.stateName ??
+                            region,
+                        trip: current?.item,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          context.l10n.coverTripDays(dayIndex + 1, totalDays),
+                          style: const TextStyle(color: AppColors.muted),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          context.l10n.coverContinue,
+                          style: const TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final currentTripCard = _buildCurrentTripCard();
     if (widget.useModernPicker &&
         !_testingForm &&
         travelDates == null &&
@@ -2575,10 +3424,20 @@ class _PlannerPageState extends State<PlannerPage> {
             child: ModernDateRangePicker(
               firstDate: DateTime(now.year, now.month, now.day),
               lastDate: now.add(const Duration(days: 365 * 2)),
-              stepText: 'STEP 1 • TRAVEL DATES',
-              topBanner: _scanPlanPlaces.places.isEmpty
+              topBanner:
+                  currentTripCard == null && _scanPlanPlaces.places.isEmpty
                   ? null
-                  : _buildScanPlanPlacesCard(compact: true),
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ?currentTripCard,
+                        if (_scanPlanPlaces.places.isNotEmpty) ...[
+                          if (currentTripCard != null)
+                            const SizedBox(height: 16),
+                          _buildScanPlanPlacesCard(compact: true),
+                        ],
+                      ],
+                    ),
               onDateRangeSelected: (range) {
                 setState(() {
                   travelDates = range;
@@ -2619,12 +3478,7 @@ class _PlannerPageState extends State<PlannerPage> {
     final canEditPace =
         _testingForm || (canEditTravelers && _travelersConfirmed);
     final canEditMode = _testingForm || (canEditPace && _paceConfirmed);
-    final canEditBudget =
-        _testingForm ||
-        (canEditMode &&
-            _modeConfirmed &&
-            (travelMode != 'Public Transport' ||
-                _transitPlanningMinutes != null));
+    final canEditBudget = _testingForm || (canEditMode && _modeConfirmed);
     final canEditInterests =
         _testingForm || (canEditBudget && _budgetConfirmed);
     final canGenerate =
@@ -2657,10 +3511,20 @@ class _PlannerPageState extends State<PlannerPage> {
               children: [
                 Text(
                   '$completed of 5 sections completed',
-                  style: Theme.of(context).textTheme.bodyMedium,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
-                LinearProgressIndicator(value: completed / 5, minHeight: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: completed / 5,
+                    minHeight: 4,
+                    backgroundColor: AppColors.line,
+                  ),
+                ),
               ],
             ),
           ),
@@ -2728,35 +3592,12 @@ class _PlannerPageState extends State<PlannerPage> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                 ],
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.nightAccentContainer,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: AppColors.primary.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        color: AppColors.primary,
-                        size: 20,
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Required: destination, dates, daily hours, transport, budget and interests.',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
+                if (currentTripCard != null) ...[
+                  currentTripCard,
+                  const SizedBox(height: 16),
+                ],
                 if (_scanPlanPlaces.places.isNotEmpty) ...[
                   _buildScanPlanPlacesCard(),
                   const SizedBox(height: 16),
@@ -2767,6 +3608,7 @@ class _PlannerPageState extends State<PlannerPage> {
                       _activeStep == PlanStep.destination ||
                       _activeStep == PlanStep.travelDates ||
                       _activeStep == PlanStep.tripLogistics,
+                  isCompleted: _destinationConfirmed && _datesConfirmed,
                   showHighlightBadge: false,
                   onTap: () => setState(() {
                     _activeStep = !_destinationConfirmed
@@ -2777,7 +3619,7 @@ class _PlannerPageState extends State<PlannerPage> {
                   }),
                   icon: Icons.luggage_outlined,
                   title: context.l10n.planBasics,
-                  description: context.l10n.whereAndWhenWouldYouLikeToGo,
+                  description: '',
                   children: [
                     _PlanPickerField(
                       key: _datesKey,
@@ -2884,7 +3726,7 @@ class _PlannerPageState extends State<PlannerPage> {
                                       PlanStep.travelerPreferences,
                                     );
                                   },
-                            label: context.l10n.planContinueWho,
+                            label: context.l10n.planContinueTravelPace,
                             disabledHint: !_destinationConfirmed
                                 ? context.l10n.planUnlockBasics
                                 : context.l10n.planUnlockDates,
@@ -2899,16 +3741,18 @@ class _PlannerPageState extends State<PlannerPage> {
                   key: _travelersKey,
                   enabled: canEditTravelers,
                   isHighlighted: _activeStep == PlanStep.travelerPreferences,
+                  isCompleted:
+                      _travelersConfirmed && _paceConfirmed && _modeConfirmed,
                   onTap: canEditTravelers
                       ? () => setState(
                           () => _activeStep = PlanStep.travelerPreferences,
                         )
                       : null,
-                  icon: Icons.groups_outlined,
-                  title: context.l10n.planWhoPace,
+                  icon: Icons.speed_outlined,
+                  title: context.l10n.planTravelPace,
                   description: '',
                   children: [
-                    ..._extraFields(_PlannerGroup.who),
+                    ..._extraFields(_PlannerGroup.pace),
                     _PlanStepContinueButton(
                       onPressed: !_testingForm && !_logisticsConfirmed
                           ? null
@@ -2924,18 +3768,15 @@ class _PlannerPageState extends State<PlannerPage> {
                       nested: true,
                       enabled: canEditPace,
                       isHighlighted: _activeStep == PlanStep.dailyPace,
+                      isCompleted: _paceConfirmed,
                       onTap: canEditPace
                           ? () =>
                                 setState(() => _activeStep = PlanStep.dailyPace)
                           : null,
                       icon: Icons.schedule_outlined,
                       title: context.l10n.yourDailyPace,
-                      description: context
-                          .l10n
-                          .setAsideTimeForAttractionsMealsAndGettingAround,
+                      description: '',
                       children: [
-                        const _PlanLabel('Choose a suggested schedule'),
-                        const SizedBox(height: 10),
                         _PlanChoices(
                           children: [
                             _buildTimePresetChip(
@@ -3029,6 +3870,7 @@ class _PlannerPageState extends State<PlannerPage> {
                       nested: true,
                       enabled: canEditMode,
                       isHighlighted: _activeStep == PlanStep.travelMode,
+                      isCompleted: _modeConfirmed,
                       showHighlightBadge: false,
                       onTap: canEditMode
                           ? () => setState(
@@ -3037,38 +3879,21 @@ class _PlannerPageState extends State<PlannerPage> {
                           : null,
                       icon: Icons.route_outlined,
                       title: context.l10n.gettingAround,
-                      description:
-                          context.l10n.chooseHowYouWillTravelBetweenPlaces,
+                      description: '',
                       hasError: modeError,
                       children: [
                         _PlanChoices(
                           children: [
-                            for (final option in const [
-                              (
-                                'Driving',
-                                'Driving',
-                                Icons.directions_car_outlined,
-                              ),
-                              (
-                                'E-hailing',
-                                'Grab / E-hailing',
-                                Icons.local_taxi_outlined,
-                              ),
-                              (
-                                'Public Transport',
-                                'Transit',
-                                Icons.directions_bus_outlined,
-                              ),
-                            ])
+                            for (final option in _travelModeIcons.entries)
                               _PlanOption(
-                                title: option.$1 == 'E-hailing'
+                                title: option.key == 'E-hailing'
                                     ? context.l10n.planHailing
-                                    : context.tr(option.$2),
-                                icon: option.$3,
-                                selected: travelMode == option.$1,
+                                    : context.l10n.driving,
+                                icon: option.value,
+                                selected: travelMode == option.key,
                                 onTap: () {
                                   setState(() {
-                                    travelMode = option.$1;
+                                    travelMode = option.key;
                                     _modeConfirmed = false;
                                     _errorMessage = null;
                                     _highlightedEmptyFields.remove(
@@ -3082,66 +3907,115 @@ class _PlannerPageState extends State<PlannerPage> {
                         ),
                         if (modeError)
                           const _PlanFieldError('Choose a travel mode.'),
-                        const SizedBox(height: 8),
-                        ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                        const SizedBox(height: 12),
+                        if (_planningMode == PlanningMode.multiDestination &&
+                            _legs.length > 1) ...[
+                          for (var i = 0; i < _legs.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            _StartingPointField(
+                              label: context.l10n.planStartingPointForCity(
+                                _legs[i].hubName,
+                              ),
+                              placeholder: context.l10n.planChooseStartingPoint,
+                              clearTooltip: context.l10n.planClearStartingPoint,
+                              selectedTitle: _legs[i].accommodation?.title,
+                              onTap: () async {
+                                final point =
+                                    await _chooseStartingPointForState(
+                                      _legs[i].stateName,
+                                    );
+                                if (mounted && point != null) {
+                                  setState(() {
+                                    _legs[i] = _legs[i].copyWith(
+                                      accommodation: point,
+                                    );
+                                  });
+                                }
+                              },
+                              onClear: () => setState(() {
+                                _legs[i] = _legs[i].copyWith(
+                                  clearAccommodation: true,
+                                );
+                                if (_legs.every(
+                                  (l) => l.accommodation == null,
+                                )) {
+                                  _returnToStartingPoint = false;
+                                }
+                              }),
+                            ),
+                          ],
+                        ] else ...[
+                          _StartingPointField(
+                            label: context.l10n.planAccommodation,
+                            placeholder: context.l10n.planChooseStartingPoint,
+                            clearTooltip: context.l10n.planClearStartingPoint,
+                            selectedTitle: _departurePoint?.title,
+                            onTap: _chooseStartingPoint,
+                            onClear: () => setState(() {
+                              _departurePoint = null;
+                              _returnToStartingPoint = false;
+                            }),
                           ),
-                          leading: const Icon(Icons.place_outlined),
-                          title: Text(context.l10n.planAccommodation),
-                          subtitle: Text(
-                            _departurePoint?.title ??
-                                context.l10n.planChooseStartingPoint,
-                          ),
-                          onTap: _chooseStartingPoint,
-                          trailing: _departurePoint == null
-                              ? const Icon(Icons.chevron_right)
-                              : IconButton(
-                                  icon: const Icon(Icons.clear),
-                                  tooltip: context.l10n.planClearStartingPoint,
-                                  onPressed: () =>
-                                      setState(() => _departurePoint = null),
+                          if (_departurePoint != null)
+                            if (_startingPointStateMismatch(
+                                  _departurePoint!,
+                                  destination,
+                                )
+                                case final originState?) ...[
+                              const SizedBox(height: 8),
+                              _PlanInlineNote(
+                                icon: Icons.info_outline,
+                                text: context.l10n.planStartingPointFarWarning(
+                                  originState,
+                                  destination!,
                                 ),
-                        ),
-                        if (travelMode.isNotEmpty &&
-                            travelMode != 'Public Transport') ...[
+                              ),
+                            ],
+                        ],
+                        if (_departurePoint != null ||
+                            (_planningMode == PlanningMode.multiDestination &&
+                                _legs.any((l) => l.accommodation != null))) ...[
+                          const SizedBox(height: 8),
+                          Material(
+                            color: AppColors.nightCanvas,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: AppColors.line),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: SwitchListTile.adaptive(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 2,
+                              ),
+                              title: Text(
+                                context.l10n.planReturnToStartingPoint,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(fontWeight: FontWeight.w500),
+                              ),
+                              subtitle: Text(
+                                context.l10n.planReturnToStartingPointHelp,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: AppColors.muted),
+                              ),
+                              value: _returnToStartingPoint,
+                              onChanged: (value) => setState(
+                                () => _returnToStartingPoint = value,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (travelMode.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           const _PlanInlineNote(
                             icon: Icons.check_circle_outline,
                             text: 'Explore further by car or e-hailing.',
                           ),
-                        ],
-                        if (travelMode == 'Public Transport') ...[
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            initialValue: _transitMinutesInput,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              labelText: context.l10n.planTransitMinutes,
-                              floatingLabelBehavior:
-                                  FloatingLabelBehavior.always,
-                              helper: Text(context.l10n.planTransitMinutesHelp),
-                              errorMaxLines: 3,
-                            ),
-                            forceErrorText:
-                                _transitMinutesInput.isNotEmpty &&
-                                    _transitPlanningMinutes == null
-                                ? context.l10n.planTransitMinutesError
-                                : null,
-                            onChanged: (text) =>
-                                setState(() => _transitMinutesInput = text),
-                          ),
-                        ],
-                        if (travelMode.isNotEmpty) ...[
                           _PlanStepContinueButton(
-                            onPressed:
-                                travelMode == 'Public Transport' &&
-                                    _transitPlanningMinutes == null
-                                ? null
-                                : () {
-                                    setState(() => _modeConfirmed = true);
-                                    _advanceToStep(PlanStep.budget);
-                                  },
+                            onPressed: () {
+                              setState(() => _modeConfirmed = true);
+                              _advanceToStep(PlanStep.budget);
+                            },
                             label: context.l10n.planContinueBudget,
                             showDecorations: false,
                           ),
@@ -3155,14 +4029,13 @@ class _PlannerPageState extends State<PlannerPage> {
                   key: _budgetKey,
                   enabled: canEditBudget,
                   isHighlighted: _activeStep == PlanStep.budget,
+                  isCompleted: _budgetConfirmed,
                   onTap: canEditBudget
                       ? () => setState(() => _activeStep = PlanStep.budget)
                       : null,
                   icon: Icons.account_balance_wallet_outlined,
-                  title: context.l10n.planBudgetDining,
-                  description: context
-                      .l10n
-                      .perPersonIncludingMealsAttractionTicketsAndLocalTransport,
+                  title: context.l10n.budget,
+                  description: '',
                   hasError: budgetError,
                   children: [
                     _PlanChoices(
@@ -3204,7 +4077,6 @@ class _PlannerPageState extends State<PlannerPage> {
                             ),
                     ),
                     const SizedBox(height: 16),
-                    ..._extraFields(_PlannerGroup.dining),
                     _PlanStepContinueButton(
                       onPressed: budgetCategory.isEmpty
                           ? null
@@ -3222,14 +4094,13 @@ class _PlannerPageState extends State<PlannerPage> {
                   key: _interestsKey,
                   enabled: canEditInterests,
                   isHighlighted: _activeStep == PlanStep.interests,
+                  isCompleted: _interestsConfirmed,
                   onTap: canEditInterests
                       ? () => setState(() => _activeStep = PlanStep.interests)
                       : null,
                   icon: Icons.favorite_border,
                   title: context.l10n.planHighlightsInterests,
-                  description: context
-                      .l10n
-                      .pickOneOrMoreInterestsWeLlUseTheseToFindPlacesForYou,
+                  description: '',
                   hasError: interestError,
                   children: [
                     ..._extraFields(_PlannerGroup.highlights),
@@ -3299,19 +4170,10 @@ class _PlannerPageState extends State<PlannerPage> {
                 ],
                 AnimatedContainer(
                   key: _generateKey,
-                  duration: const Duration(milliseconds: 350),
+                  duration: const Duration(milliseconds: 250),
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(16),
-                    boxShadow: _activeStep == PlanStep.generate && canGenerate
-                        ? [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.45),
-                              blurRadius: 18,
-                              spreadRadius: 2,
-                            ),
-                          ]
-                        : null,
                   ),
                   child: FilledButton.icon(
                     onPressed: canGenerate && !_isGenerating
@@ -3354,6 +4216,7 @@ class _PlanSection extends StatelessWidget {
     this.nested = false,
     this.enabled = true,
     this.isHighlighted = false,
+    this.isCompleted = false,
     this.showHighlightBadge = true,
     this.onTap,
   });
@@ -3366,6 +4229,7 @@ class _PlanSection extends StatelessWidget {
   final bool nested;
   final bool enabled;
   final bool isHighlighted;
+  final bool isCompleted;
   final bool showHighlightBadge;
   final VoidCallback? onTap;
 
@@ -3375,33 +4239,25 @@ class _PlanSection extends StatelessWidget {
     final border = hasError
         ? Border.all(color: Colors.red.shade700, width: 1.5)
         : emphasize
-        ? Border.all(color: AppColors.primary, width: 2.0)
+        ? Border.all(
+            color: AppColors.primary.withValues(alpha: 0.85),
+            width: 2.0,
+          )
         : Border.all(color: AppColors.line, width: 1.0);
 
-    final shadows = emphasize
-        ? [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.38),
-              blurRadius: 16,
-              spreadRadius: 1,
-            ),
-          ]
-        : null;
-
     final content = AnimatedContainer(
-      duration: const Duration(milliseconds: 350),
+      duration: const Duration(milliseconds: 250),
       curve: Curves.easeOutCubic,
-      padding: EdgeInsets.all(nested ? 8 : 16),
+      padding: EdgeInsets.all(nested ? 12 : 16),
       decoration: BoxDecoration(
         color: emphasize
             ? Color.alphaBlend(
-                AppColors.primary.withValues(alpha: 0.05),
+                AppColors.primary.withValues(alpha: 0.04),
                 AppColors.nightSurface,
               )
             : AppColors.nightSurface,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(nested ? 16 : 20),
         border: border,
-        boxShadow: shadows,
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -3411,68 +4267,37 @@ class _PlanSection extends StatelessWidget {
             Row(
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 350),
-                  padding: const EdgeInsets.all(9),
+                  duration: const Duration(milliseconds: 250),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     color: emphasize
-                        ? AppColors.primary.withValues(alpha: 0.22)
+                        ? AppColors.primary.withValues(alpha: 0.16)
                         : AppColors.nightAccentContainer,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(icon, size: 21, color: AppColors.primary),
+                  child: Icon(icon, size: 20, color: AppColors.primary),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     context.tr(title),
                     style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.ink,
                     ),
                   ),
                 ),
-                if (emphasize && showHighlightBadge)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.6),
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            color: AppColors.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        const Text(
-                          'Next',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ],
-                    ),
+                if (isCompleted)
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    size: 18,
+                    color: AppColors.primary,
                   ),
               ],
             ),
             if (description.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Text(
                 context.tr(description),
                 style: const TextStyle(
@@ -3482,7 +4307,7 @@ class _PlanSection extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             if (enabled)
               ...children
             else
@@ -3553,18 +4378,11 @@ class _PlanPickerField extends StatelessWidget {
     final border = hasError
         ? Border.all(color: Colors.red.shade700, width: 1.5)
         : isHighlighted
-        ? Border.all(color: AppColors.primary, width: 2.0)
+        ? Border.all(
+            color: AppColors.primary.withValues(alpha: 0.85),
+            width: 2.0,
+          )
         : Border.all(color: AppColors.line, width: 1.0);
-
-    final shadows = isHighlighted
-        ? [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.38),
-              blurRadius: 14,
-              spreadRadius: 1,
-            ),
-          ]
-        : null;
 
     final field = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3576,18 +4394,17 @@ class _PlanPickerField extends StatelessWidget {
           button: true,
           label: label,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 350),
+            duration: const Duration(milliseconds: 250),
             curve: Curves.easeOutCubic,
             decoration: BoxDecoration(
               color: isHighlighted
                   ? Color.alphaBlend(
-                      AppColors.primary.withValues(alpha: 0.05),
+                      AppColors.primary.withValues(alpha: 0.04),
                       AppColors.nightCanvas,
                     )
                   : AppColors.nightCanvas,
               borderRadius: BorderRadius.circular(14),
               border: border,
-              boxShadow: shadows,
             ),
             clipBehavior: Clip.antiAlias,
             child: Material(
@@ -3788,138 +4605,65 @@ class PlanStepContinueButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isEnabled = onPressed != null;
-    final hintText = isEnabled
-        ? (hint ?? context.l10n.planTapToProceed)
-        : (disabledHint ?? context.l10n.planUnlockDates);
 
     return Padding(
-      padding: EdgeInsets.only(top: showDecorations ? 18 : 16, bottom: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (showDecorations)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8.0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (isEnabled)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primary,
-                        shape: BoxShape.circle,
-                      ),
-                    )
-                  else
-                    const Icon(
-                      Icons.info_outline_rounded,
-                      size: 15,
-                      color: AppColors.primary,
-                    ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      hintText,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: isEnabled
-                            ? AppColors.primary
-                            : AppColors.primary.withValues(alpha: 0.95),
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: isEnabled
-                  ? AppColors.primary
-                  : Color.alphaBlend(
-                      AppColors.primary.withValues(alpha: 0.08),
-                      AppColors.nightRaised,
-                    ),
+      padding: const EdgeInsets.only(top: 16, bottom: 4),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: isEnabled ? AppColors.primary : AppColors.nightRaised,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isEnabled ? AppColors.primary : AppColors.line,
+            width: 1.0,
+          ),
+        ),
+        child: TextButton(
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: isEnabled
+                ? AppColors.onNightAccent
+                : AppColors.muted,
+            disabledBackgroundColor: Colors.transparent,
+            disabledForegroundColor: AppColors.muted,
+            minimumSize: const Size.fromHeight(48),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isEnabled
-                    ? AppColors.primary
-                    : AppColors.primary.withValues(alpha: 0.7),
-                width: 1.5,
-              ),
-              boxShadow: isEnabled && showDecorations
-                  ? [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.45),
-                        blurRadius: 16,
-                        spreadRadius: 1,
-                        offset: const Offset(0, 3),
-                      ),
-                    ]
-                  : null,
             ),
-            child: TextButton(
-              onPressed: onPressed,
-              style: TextButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                foregroundColor: isEnabled
-                    ? AppColors.onNightAccent
-                    : AppColors.nightBody,
-                disabledBackgroundColor: Colors.transparent,
-                disabledForegroundColor: AppColors.nightBody,
-                minimumSize: const Size.fromHeight(52),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                elevation: 0,
-                textStyle: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Flexible(
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.3,
-                        color: isEnabled
-                            ? AppColors.onNightAccent
-                            : AppColors.nightBody,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    icon,
-                    size: 20,
-                    color: isEnabled
-                        ? AppColors.onNightAccent
-                        : AppColors.primary,
-                  ),
-                ],
-              ),
+            elevation: 0,
+            textStyle: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
             ),
           ),
-        ],
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: isEnabled
+                        ? AppColors.onNightAccent
+                        : AppColors.muted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                icon,
+                size: 18,
+                color: isEnabled ? AppColors.onNightAccent : AppColors.muted,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -3936,9 +4680,10 @@ class _PlanChoices extends StatelessWidget {
       builder: (context, constraints) {
         const gap = 8.0;
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final maxColumns = children.length.clamp(1, 3);
         final columns = ((constraints.maxWidth + gap) / (96 * scale + gap))
             .floor()
-            .clamp(1, 3);
+            .clamp(1, maxColumns);
 
         final rows = <List<Widget>>[];
         for (var i = 0; i < children.length; i += columns) {
@@ -3972,6 +4717,107 @@ class _PlanChoices extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _StartingPointField extends StatelessWidget {
+  const _StartingPointField({
+    required this.label,
+    required this.placeholder,
+    required this.clearTooltip,
+    required this.selectedTitle,
+    required this.onTap,
+    required this.onClear,
+  });
+
+  final String label;
+  final String placeholder;
+  final String clearTooltip;
+  final String? selectedTitle;
+  final VoidCallback onTap;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = selectedTitle != null;
+    final theme = Theme.of(context);
+    return Material(
+      color: selected
+          ? AppColors.primary.withValues(alpha: 0.10)
+          : AppColors.nightCanvas,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: selected ? AppColors.primary : AppColors.line,
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? AppColors.primary.withValues(alpha: 0.16)
+                      : AppColors.nightRaised,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  selected ? Icons.place : Icons.place_outlined,
+                  size: 20,
+                  color: selected ? AppColors.primary : AppColors.muted,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      selectedTitle ?? placeholder,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected
+                            ? theme.colorScheme.onSurface
+                            : AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (!selected)
+                const Icon(Icons.chevron_right, color: AppColors.muted)
+              else
+                IconButton(
+                  icon: const Icon(Icons.close, size: 20),
+                  tooltip: clearTooltip,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClear,
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -4216,20 +5062,40 @@ class _SavedPlacesSelectionSheetState
     extends State<_SavedPlacesSelectionSheet> {
   final Set<Attraction> _selected = {};
 
+  List<String> get _destinationStates {
+    final raw = widget.destination?.trim() ?? '';
+    if (raw.isEmpty) return const [];
+    return raw
+        .split('•')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  String? _placeStateName(Attraction place) {
+    if (place.point.latitude == 0 && place.point.longitude == 0) return null;
+    return nearestMalaysiaState(place.point);
+  }
+
   bool _matchesDestination(Attraction place) {
-    if (widget.destination == null || widget.destination!.isEmpty) return false;
-    final dest = widget.destination!.toLowerCase();
-    final area = switch (widget.destination) {
-      'Kuala Lumpur' => 'kl',
-      'Penang' => 'penang',
-      'Melaka' => 'melaka',
-      'Kedah' => 'langkawi',
-      'Perak' => 'ipoh',
-      _ => dest,
-    };
-    if (place.xid.toLowerCase().contains(area)) return true;
-    if (place.name.toLowerCase().contains(dest)) return true;
-    if (place.description?.toLowerCase().contains(dest) ?? false) return true;
+    final states = _destinationStates;
+    if (states.isEmpty) return false;
+    final inferredState = _placeStateName(place)?.toLowerCase();
+    for (final stateName in states) {
+      final dest = stateName.toLowerCase();
+      final area = switch (stateName) {
+        'Kuala Lumpur' => 'kl',
+        'Penang' => 'penang',
+        'Melaka' => 'melaka',
+        'Kedah' => 'langkawi',
+        'Perak' => 'ipoh',
+        _ => dest,
+      };
+      if (inferredState != null && inferredState == dest) return true;
+      if (place.xid.toLowerCase().contains(area)) return true;
+      if (place.name.toLowerCase().contains(dest)) return true;
+      if (place.description?.toLowerCase().contains(dest) ?? false) return true;
+    }
     return false;
   }
 
@@ -4241,12 +5107,33 @@ class _SavedPlacesSelectionSheetState
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final sortedPlaces = [...widget.savedPlaces]
-      ..sort((a, b) {
-        final aMatch = _matchesDestination(a) ? 1 : 0;
-        final bMatch = _matchesDestination(b) ? 1 : 0;
-        return bMatch.compareTo(aMatch);
-      });
+    final hasDestination = _destinationStates.isNotEmpty;
+    final matchingPlaces = <Attraction>[];
+    final groupedOtherPlaces = <String, List<Attraction>>{};
+
+    for (final place in widget.savedPlaces) {
+      if (hasDestination && _matchesDestination(place)) {
+        matchingPlaces.add(place);
+      } else {
+        final stateLabel = _placeStateName(place) ?? 'Other';
+        groupedOtherPlaces.putIfAbsent(stateLabel, () => []).add(place);
+      }
+    }
+
+    final sortedOtherStates = groupedOtherPlaces.keys.toList()..sort();
+    final entries = <({String? header, Attraction? place})>[];
+    if (matchingPlaces.isNotEmpty) {
+      entries.add((header: 'In ${widget.destination!}', place: null));
+      for (final place in matchingPlaces) {
+        entries.add((header: null, place: place));
+      }
+    }
+    for (final stateLabel in sortedOtherStates) {
+      entries.add((header: stateLabel, place: null));
+      for (final place in groupedOtherPlaces[stateLabel]!) {
+        entries.add((header: null, place: place));
+      }
+    }
 
     final maxCanSelect = widget.remainingSlots;
 
@@ -4313,199 +5200,256 @@ class _SavedPlacesSelectionSheetState
           ),
           const Divider(height: 1, color: AppColors.line),
           Flexible(
-            child: ListView.separated(
+            child: ListView.builder(
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              itemCount: sortedPlaces.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, indent: 52, color: AppColors.line),
+              itemCount: entries.length,
               itemBuilder: (context, index) {
-                final place = sortedPlaces[index];
+                final entry = entries[index];
+                if (entry.header != null) {
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(8, index == 0 ? 2 : 14, 8, 6),
+                    child: Text(
+                      entry.header!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  );
+                }
+
+                final place = entry.place!;
                 final isAdded = _isAlreadyAdded(place);
                 final isSelected = _selected.contains(place);
                 final matches = _matchesDestination(place);
+                final isBlocked = hasDestination && !matches;
                 final canSelectMore = _selected.length < maxCanSelect;
+                final inferredState = isBlocked ? _placeStateName(place) : null;
+                final showDivider =
+                    index + 1 < entries.length &&
+                    entries[index + 1].place != null;
 
-                return InkWell(
-                  key: ValueKey('saved-place-item-${place.xid}'),
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: isAdded
-                      ? null
-                      : () {
-                          setState(() {
-                            if (isSelected) {
-                              _selected.remove(place);
-                            } else if (canSelectMore) {
-                              _selected.add(place);
-                            } else {
-                              ScaffoldMessenger.of(
-                                context,
-                              ).hideCurrentSnackBar();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    l.selectSavedPlacesHelp(
-                                      maxCanSelect.toString(),
-                                    ),
-                                  ),
-                                  duration: const Duration(seconds: 2),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                            }
-                          });
-                        },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: matches
-                                ? AppColors.primary.withValues(alpha: 0.15)
-                                : AppColors.nightCanvas,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: matches
-                                  ? AppColors.primary.withValues(alpha: 0.4)
-                                  : AppColors.line,
-                            ),
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: isBlocked ? 0.55 : 1.0,
+                      child: InkWell(
+                        key: ValueKey('saved-place-item-${place.xid}'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: (isAdded || isBlocked)
+                            ? null
+                            : () {
+                                setState(() {
+                                  if (isSelected) {
+                                    _selected.remove(place);
+                                  } else if (canSelectMore) {
+                                    _selected.add(place);
+                                  } else {
+                                    ScaffoldMessenger.of(
+                                      context,
+                                    ).hideCurrentSnackBar();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          l.selectSavedPlacesHelp(
+                                            maxCanSelect.toString(),
+                                          ),
+                                        ),
+                                        duration: const Duration(seconds: 2),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                });
+                              },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
                           ),
-                          child: Icon(
-                            matches
-                                ? Icons.star_border_rounded
-                                : Icons.place_outlined,
-                            size: 20,
-                            color: matches
-                                ? AppColors.primary
-                                : AppColors.muted,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
                             children: [
-                              Text(
-                                place.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: isAdded
-                                      ? AppColors.muted
-                                      : AppColors.ink,
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: matches
+                                      ? AppColors.primary.withValues(
+                                          alpha: 0.15,
+                                        )
+                                      : AppColors.nightCanvas,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: matches
+                                        ? AppColors.primary.withValues(
+                                            alpha: 0.4,
+                                          )
+                                        : AppColors.line,
+                                  ),
+                                ),
+                                child: Icon(
+                                  matches
+                                      ? Icons.star_border_rounded
+                                      : Icons.place_outlined,
+                                  size: 20,
+                                  color: matches
+                                      ? AppColors.primary
+                                      : AppColors.muted,
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 4,
-                                children: [
-                                  if (place.category.isNotEmpty)
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                     Text(
-                                      place.category,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.muted,
-                                      ),
-                                    ),
-                                  if (matches && widget.destination != null)
-                                    Text(
-                                      '• ${l.matchesDestination(widget.destination!)}',
+                                      place.name,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.primary,
+                                      style: TextStyle(
+                                        fontSize: 14,
                                         fontWeight: FontWeight.w600,
+                                        color: isAdded
+                                            ? AppColors.muted
+                                            : AppColors.ink,
                                       ),
                                     ),
-                                ],
+                                    const SizedBox(height: 2),
+                                    Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 4,
+                                      children: [
+                                        if (place.category.isNotEmpty)
+                                          Text(
+                                            place.category,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.muted,
+                                            ),
+                                          ),
+                                        if (matches &&
+                                            widget.destination != null)
+                                          Text(
+                                            '• ${l.matchesDestination(widget.destination!)}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          )
+                                        else if (isBlocked)
+                                          Text(
+                                            inferredState != null
+                                                ? '• Outside ${widget.destination!} (in $inferredState)'
+                                                : '• Outside ${widget.destination!}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.warning,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 8),
+                              if (isAdded)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.nightCanvas,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.check,
+                                        size: 13,
+                                        color: AppColors.muted,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        l.placeAlreadyAdded,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else if (isBlocked)
+                                const Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 18,
+                                  color: AppColors.muted,
+                                )
+                              else
+                                Checkbox(
+                                  value: isSelected,
+                                  activeColor: AppColors.primary,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  onChanged: isAdded
+                                      ? null
+                                      : (checked) {
+                                          setState(() {
+                                            if (checked == true) {
+                                              if (canSelectMore) {
+                                                _selected.add(place);
+                                              } else {
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).hideCurrentSnackBar();
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      l.selectSavedPlacesHelp(
+                                                        maxCanSelect.toString(),
+                                                      ),
+                                                    ),
+                                                    duration: const Duration(
+                                                      seconds: 2,
+                                                    ),
+                                                    behavior: SnackBarBehavior
+                                                        .floating,
+                                                  ),
+                                                );
+                                              }
+                                            } else {
+                                              _selected.remove(place);
+                                            }
+                                          });
+                                        },
+                                ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        if (isAdded)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.nightCanvas,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.check,
-                                  size: 13,
-                                  color: AppColors.muted,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  l.placeAlreadyAdded,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          Checkbox(
-                            value: isSelected,
-                            activeColor: AppColors.primary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            onChanged: isAdded
-                                ? null
-                                : (checked) {
-                                    setState(() {
-                                      if (checked == true) {
-                                        if (canSelectMore) {
-                                          _selected.add(place);
-                                        } else {
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).hideCurrentSnackBar();
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                l.selectSavedPlacesHelp(
-                                                  maxCanSelect.toString(),
-                                                ),
-                                              ),
-                                              duration: const Duration(
-                                                seconds: 2,
-                                              ),
-                                              behavior:
-                                                  SnackBarBehavior.floating,
-                                            ),
-                                          );
-                                        }
-                                      } else {
-                                        _selected.remove(place);
-                                      }
-                                    });
-                                  },
-                          ),
-                      ],
+                      ),
                     ),
-                  ),
+                    if (showDivider)
+                      const Divider(
+                        height: 1,
+                        indent: 52,
+                        color: AppColors.line,
+                      ),
+                  ],
                 );
               },
             ),

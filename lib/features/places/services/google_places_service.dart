@@ -229,7 +229,7 @@ class GooglePlacesService {
 
   Future<List<Map<String, dynamic>>> searchPlannerPlaces({
     required String query,
-    required String state,
+    String? state,
   }) => _fetchPlacesByText(
     query: query,
     state: state,
@@ -263,11 +263,12 @@ class GooglePlacesService {
 
   Future<List<Map<String, dynamic>>> _fetchPlacesByText({
     required String query,
-    required String state,
+    String? state,
     int maxResults = 10,
     bool planner = false,
   }) async {
-    final key = '$_endpoint|${_token ?? ''}|$state|$query|$maxResults|$planner';
+    final key =
+        '$_endpoint|${_token ?? ''}|${state ?? ''}|$query|$maxResults|$planner';
     final existing = _inFlight[key];
     if (existing != null) return existing;
     final pending = _search(query, state, maxResults, planner: planner);
@@ -281,7 +282,7 @@ class GooglePlacesService {
 
   Future<List<Map<String, dynamic>>> _search(
     String query,
-    String state,
+    String? state,
     int maxResults, {
     required bool planner,
   }) async {

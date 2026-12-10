@@ -28,6 +28,7 @@ class _PublishingService extends CommunityService {
   List<Uint8List>? received;
   List<String>? retained;
   String? publishedBody;
+  String? submittedTopic;
 
   @override
   Future<void> publish({
@@ -39,6 +40,7 @@ class _PublishingService extends CommunityService {
   }) async {
     received = photos;
     publishedBody = body;
+    submittedTopic = topic;
   }
 
   @override
@@ -52,6 +54,7 @@ class _PublishingService extends CommunityService {
   }) async {
     retained = retainedPaths;
     received = newPhotos;
+    submittedTopic = topic;
   }
 }
 
@@ -169,6 +172,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Topic'), findsNothing);
     await tester.enterText(find.byType(TextField).at(0), 'A lovely visit');
     await tester.tap(find.byKey(const ValueKey('community-place-picker')));
     await tester.pumpAndSettle();
@@ -176,15 +180,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Add photos').first);
     await tester.pumpAndSettle();
+    final publishButton = find.widgetWithText(FilledButton, 'Publish post');
     await tester.scrollUntilVisible(
-      find.text('Publish post'),
+      publishButton.hitTestable(),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Publish post'));
+    await tester.tap(publishButton);
     await tester.pump();
     expect(service.received, hasLength(1));
     expect(service.received!.single, _PhotoPicker.photo);
+    expect(service.submittedTopic, 'Local Tip');
   });
 
   testWidgets('owner can remove an existing photo while editing', (
@@ -229,6 +235,7 @@ void main() {
     await tester.tap(find.text('Save changes'));
     await tester.pump();
     expect(service.retained, isEmpty);
+    expect(service.submittedTopic, 'Photo');
   });
 
   testWidgets('post card reserves space for published photos', (tester) async {

@@ -6,7 +6,7 @@ import 'package:smart_travel_planner/features/itinerary/widgets/modern_date_rang
 
 void main() {
   group('ModernDateRangePicker Unit & Widget Tests', () {
-    testWidgets('Renders all Modern Minimal Travel components correctly in English with close button', (tester) async {
+    testWidgets('Renders the English date picker without a close button when embedded', (tester) async {
       tester.view.physicalSize = const Size(400, 850);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -37,9 +37,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Header: App title and clean close button (no redundant step counter or progress bars by default)
+      // The embedded header keeps the app title.
       expect(find.text('Wander Malaysia'), findsOneWidget);
-      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.text("When's your adventure?"), findsOneWidget);
       expect(find.text('Pick the dates that work for your trip.'), findsOneWidget);
 
@@ -100,9 +100,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Header & Close button
+      // Header
       expect(find.text('探索马来西亚'), findsOneWidget);
-      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.text('步骤 02 / 04'), findsNothing);
 
       // Title & Subtitle: Natural headline and informative subtitle
@@ -396,6 +396,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ModernDateRangePickerSheet), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
 
       // Confirm
       await tester.tap(find.text('Confirm travel dates'));

@@ -85,8 +85,9 @@ class AssistantToolHandler {
     try {
       switch (name) {
         case 'get_weather_forecast':
-          final input = args['city']?.toString().trim() ?? '';
-          final city = input.toLowerCase() == 'kl' ? 'Kuala Lumpur' : input;
+          final city = _normalizeLocationAlias(
+            args['city']?.toString().trim() ?? '',
+          );
           final rawDate = args['date']?.toString() ?? '';
           final date = DateTime.tryParse(rawDate);
           final time = args['time']?.toString();
@@ -99,9 +100,7 @@ class AssistantToolHandler {
           if (date == null ||
               city.isEmpty ||
               date.toIso8601String().split('T').first != rawDate ||
-              !WeatherService.stateCoordinates.containsKey(
-                city.toLowerCase(),
-              )) {
+              !WeatherService.hasCoordinatesFor(city)) {
             return unavailable;
           }
           final forecast = await _weather.getForecastForDate(
@@ -133,9 +132,9 @@ class AssistantToolHandler {
           );
           final point = category == 'food' && normalized.isNotEmpty
               ? (named.length == 1 ? _coordinates(named.first) : null) ??
-                    WeatherService.stateCoordinates[normalized == 'kl'
-                        ? 'kuala lumpur'
-                        : normalized]
+                    WeatherService.resolveCoordinates(
+                      _normalizeLocationAlias(normalized),
+                    )
               : null;
           final candidates = rows.where((row) {
             final text = '${row['name']} ${row['category']} ${row['state']}'
@@ -175,6 +174,10 @@ class AssistantToolHandler {
                       'category': row['category'],
                       'state': row['state'],
                       'rating': row['rating'],
+                      'user_ratings_total': row['user_ratings_total'],
+                      'operating_hours': row['operating_hours'],
+                      'data_source': row['data_source'],
+                      'description': row['description'],
                       'latitude': row['latitude'],
                       'longitude': row['longitude'],
                       'is_indoor': row['is_indoor'],
@@ -250,11 +253,25 @@ class AssistantToolHandler {
             'place_id': place.xid,
             'name': place.name,
             'category': place.category,
+            'description': place.description,
+            'rating': place.rating,
+            'user_ratings_total': place.userRatingsTotal,
+            'operating_hours': place.operatingHours,
+            'is_indoor': place.isIndoor,
+            'photo_url': place.photoUrl,
             'latitude': place.latitude,
             'longitude': place.longitude,
           },
     ];
   }
+
+  static String _normalizeLocationAlias(String input) =>
+      switch (input.toLowerCase()) {
+        'kl' => 'Kuala Lumpur',
+        'jb' => 'Johor Bahru',
+        'kk' => 'Kota Kinabalu',
+        _ => input,
+      };
 
   bool _hasName(Map<String, dynamic> row) {
     final name = row['name']?.toString().trim().toLowerCase();

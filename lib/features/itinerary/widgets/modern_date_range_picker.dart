@@ -163,7 +163,7 @@ class _PickerStrings {
 /// Implements dual start/end cards, monthly calendar navigation with cross-month/cross-year
 /// selection, continuous range ribbon highlighting, automatic days & nights calculation,
 /// accessible touch targets (>=44x44dp), past date disabling, localized strings,
-/// dismissive close button, and a sticky confirmation CTA.
+/// an optional close button, and a sticky confirmation CTA.
 class ModernDateRangePicker extends StatefulWidget {
   const ModernDateRangePicker({
     super.key,
@@ -412,6 +412,7 @@ class _ModernDateRangePickerState extends State<ModernDateRangePicker> {
 
   Widget _buildHeader(_PickerStrings strings) {
     final showStep = widget.stepText != null && widget.stepText!.isNotEmpty;
+    final onCancel = widget.onCancel;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -462,7 +463,7 @@ class _ModernDateRangePickerState extends State<ModernDateRangePicker> {
                   ),
                 ),
               ),
-            ] else ...[
+            ] else if (onCancel != null) ...[
               const SizedBox(width: 8),
               Semantics(
                 button: true,
@@ -470,9 +471,7 @@ class _ModernDateRangePickerState extends State<ModernDateRangePicker> {
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    onTap:
-                        widget.onCancel ??
-                        () => Navigator.of(context).maybePop(),
+                    onTap: onCancel,
                     borderRadius: BorderRadius.circular(18),
                     child: Container(
                       width: 32,

@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 
 import 'package:smart_travel_planner/core/theme/app_colors.dart';
 import 'package:smart_travel_planner/core/theme/app_decorations.dart';
+import 'package:smart_travel_planner/features/itinerary/services/scheduling_engine.dart';
 import 'package:smart_travel_planner/features/places/models/google_place_details.dart';
 import 'package:smart_travel_planner/features/places/services/google_places_service.dart';
 import 'package:smart_travel_planner/features/places/widgets/google_place_image.dart';
 import 'package:smart_travel_planner/shared/models/travel_stop.dart';
+import 'package:smart_travel_planner/shared/utils/demo_feedback.dart';
 import 'package:smart_travel_planner/shared/widgets/demo_tap.dart';
 
 class StopCard extends StatelessWidget {
@@ -107,6 +109,209 @@ class StopCard extends StatelessWidget {
   }
 }
 
+class ItineraryTimelineRow extends StatelessWidget {
+  const ItineraryTimelineRow({
+    super.key,
+    required this.stop,
+    required this.travelMode,
+    required this.onTap,
+    this.isFirst = true,
+    this.isLast = true,
+  });
+
+  final TravelStop stop;
+  final String? travelMode;
+  final VoidCallback onTap;
+  final bool isFirst;
+  final bool isLast;
+
+  int? _clockMinutes(String value) {
+    try {
+      final minutes = SchedulingEngine.parseClock(value);
+      return minutes >= 0 && minutes < 1440 ? minutes : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final times = stop.time.split(' - ');
+    final start = _clockMinutes(times.first);
+    final end = times.length == 2 ? _clockMinutes(times.last) : null;
+    final startsNextDay = times.first.contains('(+1 day)');
+    final endsNextDay = times.length == 2 && times.last.contains('(+1 day)');
+    final slotMinutes = start != null && end != null
+        ? end -
+              start +
+              ((endsNextDay && !startsNextDay) || end < start ? 1440 : 0)
+        : null;
+    // Saved intercity stops store the buffer as visitMinutes and the journey
+    // as travelMinutes. Their scheduled slot already includes both.
+    final intercity =
+        stop.category == 'Transit' && stop.title.startsWith('Travel: ');
+    final duration =
+        slotMinutes ?? (intercity ? stop.travelMinutes : stop.visitMinutes);
+    final intercityMode = intercity
+        ? stop.note.replaceFirst(' (Est.)', '').trim()
+        : '';
+    final transport = stop.inboundMode ?? travelMode;
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
+    final secondary = theme.textTheme.bodySmall?.copyWith(
+      color: AppColors.muted,
+    );
+
+    final time = start == null
+        ? context.scheduledTime(times.first)
+        : MaterialLocalizations.of(context).formatTimeOfDay(
+            TimeOfDay(hour: start ~/ 60, minute: start % 60),
+            alwaysUse24HourFormat: true,
+          );
+    final timeLabel = Text(
+      time,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: AppColors.ink,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    final showThumbnail = !largeText && MediaQuery.sizeOf(context).width >= 360;
+    final card = Material(
+      color: AppColors.nightSurface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.nightLine),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          demoHaptic();
+          onTap();
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              if (showThumbnail) ...[
+                StopThumbnail(stop: stop, size: 64),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _StopTitle(
+                      key: ValueKey('stop-title-${stop.placeId ?? stop.title}'),
+                      stop: stop,
+                    ),
+                    if (duration > 0 && times.length == 2) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          l10n.valueMin(context.localNumber(duration)),
+                          if (intercity && stop.travelIsEstimated)
+                            l10n.todayPlanPlanningEstimate,
+                          if (endsNextDay || startsNextDay)
+                            l10n.transferNextDay,
+                        ].join(' · '),
+                        style: secondary,
+                      ),
+                    ],
+                    if (intercityMode.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(intercityMode, style: secondary),
+                    ],
+                    if (!intercity && stop.travelMinutes > 0) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          if (transport != null)
+                            transport == 'E-hailing'
+                                ? l10n.planHailing
+                                : context.tr(transport),
+                          l10n.valueMin(
+                            context.localNumber(stop.travelMinutes),
+                          ),
+                          if (stop.travelIsEstimated)
+                            l10n.todayPlanPlanningEstimate,
+                        ].join(' · '),
+                        style: secondary,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (largeText) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [timeLabel, const SizedBox(height: 4), card],
+        ),
+      );
+    }
+
+    final timeWidth = (MediaQuery.textScalerOf(context).scale(14) * 3.6).clamp(
+      48.0,
+      76.0,
+    );
+    return Stack(
+      children: [
+        if (!isFirst || !isLast)
+          PositionedDirectional(
+            start: timeWidth + 9,
+            top: isFirst ? 24 : 0,
+            bottom: isLast ? null : 0,
+            height: isLast ? 24 : null,
+            child: const VerticalDivider(
+              width: 2,
+              thickness: 2,
+              color: AppColors.nightLine,
+            ),
+          ),
+        PositionedDirectional(
+          start: timeWidth + 4,
+          top: 18,
+          child: Container(
+            width: 12,
+            height: 12,
+            decoration: const BoxDecoration(
+              color: AppColors.primary,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: timeWidth,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: timeLabel,
+                ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(child: card),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _StopTitle extends StatefulWidget {
   const _StopTitle({super.key, required this.stop});
 
@@ -177,7 +382,7 @@ class StopThumbnail extends StatelessWidget {
                 key: ValueKey(stop.placeId),
                 placeId: stop.placeId!,
                 photo: stop.googleDetails?.photos.firstOrNull,
-                requestWidth: size > 58 ? 320 : 160,
+                requestWidth: size > 64 ? 320 : 160,
                 fallback: Icon(stop.icon, color: stop.color, size: 28),
               ),
             )

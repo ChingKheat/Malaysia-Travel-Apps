@@ -230,9 +230,9 @@ void main() {
       final l = lookupAppLocalizations(Locale(code));
       for (final label in [
         l.planBasics,
-        l.planWhoPace,
+        l.planTravelPace,
         l.gettingAround,
-        l.planBudgetDining,
+        l.budget,
         l.planHighlightsInterests,
       ]) {
         final finder = find.text(label);

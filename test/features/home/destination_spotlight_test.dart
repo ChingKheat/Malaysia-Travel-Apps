@@ -632,12 +632,12 @@ Future<void> _completePlannerStepsAndGenerate(WidgetTester tester) async {
     await tester.pumpAndSettle();
   }
 
-  await tapText('Continue to traveler & pace');
+  await tapText('Continue to travel pace');
   await tapText('Continue to daily hours');
   await tapText('Standard');
   await tapText('Continue');
   await tapText('Driving');
-  await tapText('Continue to budget & dining');
+  await tapText('Continue to budget');
   await tapText('Medium');
   await tapText('Continue to highlights & interests');
   await tapText('Nature');

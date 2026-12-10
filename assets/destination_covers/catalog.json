@@ -1,0 +1,167 @@
+[
+  {
+    "destination_id": "kuala_lumpur",
+    "name": "Kuala Lumpur",
+    "storage_path": "malaysia/kuala_lumpur.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Pasar_Seni_(Central_Market)_exterior,_Kuala_Lumpur_20231114_102911.jpg",
+    "photographer": "Wiki Farazi",
+    "license": "CC0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "attribution": "Pasar Seni (Central Market) exterior, Kuala Lumpur 20231114 102911.jpg — Wiki Farazi · CC0 (resized, WebP)",
+    "sha256": "e8943e991828ee9aee73a2411366dbb98eb86dfc328746b802c17d22210a97c3"
+  },
+  {
+    "destination_id": "johor_bahru",
+    "name": "Johor Bahru",
+    "storage_path": "malaysia/johor_bahru.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Masjid_Sultan_Abu_Bakar,_JB_(2025)_-_img_02.jpg",
+    "photographer": "Chainwit.",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0",
+    "attribution": "Masjid Sultan Abu Bakar, JB (2025) - img 02.jpg — Chainwit. · CC BY 4.0 (resized, WebP)",
+    "sha256": "d7dd72b693ed28aac86ea64ae2b9ab2090531ae0ec53a68ee1c6ce4bf5a86897"
+  },
+  {
+    "destination_id": "cameron_highlands",
+    "name": "Cameron Highlands",
+    "storage_path": "malaysia/cameron_highlands.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:BOH_tea_estate,_Cameron_Highlands,_Malaysia.jpg",
+    "photographer": "© Vyacheslav Argenberg",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0",
+    "attribution": "BOH tea estate, Cameron Highlands, Malaysia.jpg — © Vyacheslav Argenberg · CC BY 4.0 (resized, WebP)",
+    "sha256": "585a46d24c5cbb7872486efccf5a9f8a5e2bbe12154beb294fd87eb5c26239c7"
+  },
+  {
+    "destination_id": "penang",
+    "name": "Penang",
+    "storage_path": "malaysia/penang.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Beach_Street,_George_Town_01.jpg",
+    "photographer": "C.W. Tan (alias PenangLion/gavreauri)",
+    "license": "CC0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "attribution": "Beach Street, George Town 01.jpg — C.W. Tan (alias PenangLion/gavreauri) · CC0 (resized, WebP)",
+    "sha256": "845f4e68414174c4f5e2759688d32740882b81b8d0e4ff3d0cc82dd12c11acbc"
+  },
+  {
+    "destination_id": "melaka",
+    "name": "Melaka",
+    "storage_path": "malaysia/melaka.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Christ_Church_Melaka_1753.jpg",
+    "photographer": "Quahla",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "attribution": "Christ Church Melaka 1753.jpg — Quahla · CC BY-SA 4.0 (resized, WebP)",
+    "sha256": "4cd470c7c7386f5dfeda5822bc958c35d0b95195350e0ad67f747a7bf5032933"
+  },
+  {
+    "destination_id": "langkawi",
+    "name": "Langkawi",
+    "storage_path": "malaysia/langkawi.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Langkawi_Malaysia_Langkawi-Sky-Bridge-01.jpg",
+    "photographer": "CEphoto, Uwe Aranas",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "attribution": "Langkawi Malaysia Langkawi-Sky-Bridge-01.jpg — Photo by CEphoto, Uwe Aranas · CC BY-SA 3.0 (resized, WebP)",
+    "sha256": "93b02880e1b7b41ef6432345834f710d2621c0dc06ee7e04693d4e560a5d9c8f"
+  },
+  {
+    "destination_id": "genting_highlands",
+    "name": "Genting Highlands",
+    "storage_path": "malaysia/genting_highlands.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Chin_Swee_Caves_Temple,_Malaysia.jpg",
+    "photographer": "Mistervip.wa",
+    "license": "CC0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "attribution": "Chin Swee Caves Temple, Malaysia.jpg — Mistervip.wa · CC0 (resized, WebP)",
+    "sha256": "d5d87633491b986c6e099fc47cb9a534f89ac8c6758a54dbb10d4494cb66c94f"
+  },
+  {
+    "destination_id": "ipoh",
+    "name": "Ipoh",
+    "storage_path": "malaysia/ipoh.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Ipoh_railway_station_2024,_Perak_Malaysia_07.jpg",
+    "photographer": "FBilula",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "attribution": "Ipoh railway station 2024, Perak Malaysia 07.jpg — FBilula · CC BY-SA 4.0 (resized, WebP)",
+    "sha256": "f50462cbc49f9757044e8b99ecc05d7a2444e4d5616629880a641517f267c8bd"
+  },
+  {
+    "destination_id": "putrajaya",
+    "name": "Putrajaya",
+    "storage_path": "malaysia/putrajaya.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Putrajaya_Malaysia_Putra-Mosque-09.jpg",
+    "photographer": "CEphoto, Uwe Aranas",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "attribution": "Putrajaya Malaysia Putra-Mosque-09.jpg — Photo by CEphoto, Uwe Aranas · CC BY-SA 3.0 (resized, WebP)",
+    "sha256": "e0de86a03cc83aef721f59b56f3d0dc600163e3e8b6fdab5a1b197d519936319"
+  },
+  {
+    "destination_id": "port_dickson",
+    "name": "Port Dickson",
+    "storage_path": "malaysia/port_dickson.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Saujana_Beach,_Port_Dickson_(3).jpg",
+    "photographer": "AyyanD",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "attribution": "Saujana Beach, Port Dickson (3).jpg — AyyanD · CC BY-SA 4.0 (resized, WebP)",
+    "sha256": "427ee1692701be780afda9d85dab2874e53fbfed3a39357f5b56de70cff37d31"
+  },
+  {
+    "destination_id": "kota_kinabalu",
+    "name": "Kota Kinabalu",
+    "storage_path": "malaysia/kota_kinabalu.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Kota_Kinabalu_waterfront,_2024_(04).jpg",
+    "photographer": "Bahnfrend",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "attribution": "Kota Kinabalu waterfront, 2024 (04).jpg — Bahnfrend · CC BY-SA 4.0 (resized, WebP)",
+    "sha256": "aefb83d4cf81f9581355410033d72f2c78c77c4ee72fcfa44734ecf0ae642fbc"
+  },
+  {
+    "destination_id": "kuching",
+    "name": "Kuching",
+    "storage_path": "malaysia/kuching.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Kuching,_Sarawak_at_dawn.jpg",
+    "photographer": "sunriseOdyssey",
+    "license": "CC BY-SA 2.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+    "attribution": "Kuching, Sarawak at dawn.jpg — sunriseOdyssey · CC BY-SA 2.0 (resized, WebP)",
+    "sha256": "50d086f87fecd7d673c4733224bd2bfa791c25e3b0d76657acffe06a2886ddba"
+  },
+  {
+    "destination_id": "redang_island",
+    "name": "Redang Island",
+    "storage_path": "malaysia/redang_island.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Pulau_Redang_-_White_sandy_beach.jpg",
+    "photographer": "Azreey",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "attribution": "Pulau Redang - White sandy beach.jpg — Azreey · CC BY-SA 4.0 (resized, WebP)",
+    "sha256": "bf3f7a2ba2d694b484bfc4626a692ad5adbff16c50f913382a3f4433648a0c32"
+  },
+  {
+    "destination_id": "tioman_island",
+    "name": "Tioman Island",
+    "storage_path": "malaysia/tioman_island.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Beach_of_Pulau_Tioman.JPG",
+    "photographer": "Singaporean",
+    "license": "Copyrighted free use",
+    "license_url": "https://commons.wikimedia.org/wiki/File:Beach_of_Pulau_Tioman.JPG#Licensing",
+    "attribution": "Beach of Pulau Tioman.JPG — Singaporean · Copyrighted free use (resized, WebP)",
+    "sha256": "0d6b8fbfc1dbd2acf9d56164e132fdf66f9db43a40eb246864378e88878899dd"
+  },
+  {
+    "destination_id": "perhentian_islands",
+    "name": "Perhentian Islands",
+    "storage_path": "malaysia/perhentian_islands.webp",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Perhentian_Islands,_Malaysia,_Beach.jpg",
+    "photographer": "© Vyacheslav Argenberg",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0",
+    "attribution": "Perhentian Islands, Malaysia, Beach.jpg — © Vyacheslav Argenberg · CC BY 4.0 (resized, WebP)",
+    "sha256": "d3eedc553c9fc35bae2090ac57ebf80df5cafbb1200268700084018390dcaa1b"
+  }
+]

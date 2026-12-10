@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'itinerary_cloud.dart';
+import 'destination_covers.dart';
 import 'package:smart_travel_planner/features/itinerary/models/itinerary_models.dart';
 import 'package:smart_travel_planner/features/itinerary/models/trip_preferences.dart';
 import 'package:smart_travel_planner/features/auth/services/auth_service.dart';
@@ -126,7 +127,11 @@ class SupabaseItineraryService extends ChangeNotifier
         'destination_state': destinationState,
         'total_cost': totalCost,
         'is_public': isPublic,
-        'preferences': preferences?.toJson() ?? old?['preferences'] ?? {},
+        'preferences': {
+          ...preferences?.toJson() ?? (old?['preferences'] as Map? ?? {}),
+          if ((old?['preferences'] as Map?)?['trip_cover'] != null)
+            'trip_cover': old!['preferences']['trip_cover'],
+        },
         'created_at': old?['created_at'] ?? DateTime.now().toIso8601String(),
         'daily_schedules': dailySchedules.map((day) {
           final sid = day.scheduleId.isEmpty
@@ -147,6 +152,8 @@ class SupabaseItineraryService extends ChangeNotifier
       }
       journal[id] = {
         'trip': trip,
+        if (existing?['cover_upload'] != null)
+          'cover_upload': existing!['cover_upload'],
         'pending': !asDraft,
         'deleted': false,
         'draft': asDraft,
@@ -289,6 +296,11 @@ class SupabaseItineraryService extends ChangeNotifier
           await _cloud.delete(uid, id);
           journal.remove(id);
         } else {
+          final upload = record['cover_upload'];
+          if (upload is String) {
+            await DestinationCovers.instance.upload(uid, upload);
+            record.remove('cover_upload');
+          }
           await _cloud.save(Map<String, dynamic>.from(record['trip'] as Map));
           record['pending'] = false;
           journal[id] = record;
@@ -300,6 +312,44 @@ class SupabaseItineraryService extends ChangeNotifier
       }
     }
   }
+
+  Future<bool> setCover(String id, String? choice, {bool upload = false}) =>
+      _serial(() async {
+        final uid = AuthService().currentUser?.uid;
+        if (uid == null) return false;
+        if (choice != null &&
+            !(upload
+                ? DestinationCovers.privatePath(uid, choice)
+                : RegExp(r'^[a-z0-9_]+$').hasMatch(choice))) {
+          return false;
+        }
+        final journal = await _store.read(uid);
+        final record = journal[id] as Map?;
+        if (record == null ||
+            record['deleted'] == true ||
+            record['trip']['user_id'] != uid) {
+          return false;
+        }
+        final trip = record['trip'] as Map;
+        final prefs = Map<String, dynamic>.from(
+          trip['preferences'] as Map? ?? {},
+        );
+        if (choice == null) {
+          prefs.remove('trip_cover');
+        } else {
+          prefs['trip_cover'] = choice;
+        }
+        trip['preferences'] = prefs;
+        record.remove('cover_upload');
+        if (upload) record['cover_upload'] = choice;
+        record['pending'] = record['draft'] != true;
+        await _store.write(uid, journal);
+        notifyListeners();
+        if (record['pending'] == true && _hasCloudSession(uid)) {
+          unawaited(syncPending());
+        }
+        return true;
+      });
 
   Future<bool> deleteItinerary(String itineraryId) => _serial(() async {
     final uid = AuthService().currentUser?.uid;

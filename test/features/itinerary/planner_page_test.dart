@@ -72,6 +72,11 @@ void main() {
     expect(origin?.latitude, 3.1579);
     expect(origin?.longitude, 101.7123);
     expect(find.byType(ItineraryPage), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Edit preferences'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, find.text('Current location'));
+    expect(find.text('Current location'), findsOneWidget);
   });
 
   testWidgets('a place can still be chosen when GPS is unavailable', (
@@ -234,6 +239,66 @@ void main() {
     },
   );
 
+  testWidgets(
+    'starting point search shows map picker, error feedback, and retry',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var attempts = 0;
+      final places = GooglePlacesService(
+        endpoint: 'https://project.test/functions/v1/google-places',
+        accessToken: 'test-session',
+        client: MockClient((request) async {
+          attempts++;
+          if (attempts == 1) {
+            return http.Response(
+              jsonEncode({'error': 'Place service temporarily unavailable'}),
+              503,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'places': [
+                {
+                  'id': 'ChIJHiltonKL',
+                  'displayName': {'text': 'Hilton Kuala Lumpur'},
+                  'formattedAddress':
+                      '3 Jalan Stesen Sentral, Kuala Lumpur, Malaysia',
+                  'location': {'latitude': 3.1355, 'longitude': 101.686},
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      await _openPlanner(
+        tester,
+        initialDestination: 'Kuala Lumpur',
+        enableTestingBypass: true,
+        startingPointPlaces: places,
+      );
+      await _choose(tester, 'Daily starting point (optional)');
+
+      expect(find.text('Pick on map'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Hilton');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Place service temporarily unavailable'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hilton Kuala Lumpur').hitTestable(), findsOneWidget);
+    },
+  );
+
   testWidgets('an unlisted hotel can be used as the daily starting point', (
     tester,
   ) async {
@@ -306,7 +371,7 @@ void main() {
     expect(find.text('Places selected for your plan'), findsOneWidget);
   });
 
-  testWidgets('all traveler, pace and dining choices can be selected', (
+  testWidgets('pace remains selectable without traveler and dining choices', (
     tester,
   ) async {
     await _openPlanner(
@@ -314,31 +379,24 @@ void main() {
       enableTestingBypass: true,
       initialTravelMode: 'Driving',
     );
-    for (final labels in [
-      ['Couple', 'Family', 'Friends', 'Seniors', 'Solo'],
-      [
-        'Relaxed (2–3 visits/day)',
-        'Balanced (3–4 visits/day)',
-        'Packed (5+ visits/day)',
-      ],
-      [
-        'Halal-friendly',
-        'Vegetarian',
-        'Street food enthusiast',
-        'No restriction',
-      ],
-    ]) {
-      Finder chip(String label) => find.widgetWithText(SelectionCard, label);
-      for (final label in labels) {
-        await _reveal(tester, chip(label).first);
-        await tester.tap(chip(label).first);
-        await tester.pumpAndSettle();
-        for (final option in labels) {
-          expect(
-            tester.widgetList<SelectionCard>(chip(option)).first.selected,
-            option == label,
-          );
-        }
+    expect(find.text('Traveler type'), findsNothing);
+    expect(find.text('Dining preference'), findsNothing);
+
+    const labels = [
+      'Relaxed (2–3 visits/day)',
+      'Balanced (3–4 visits/day)',
+      'Packed (5+ visits/day)',
+    ];
+    Finder card(String label) => find.widgetWithText(SelectionCard, label);
+    for (final label in labels) {
+      await _reveal(tester, card(label));
+      await tester.tap(card(label));
+      await tester.pumpAndSettle();
+      for (final option in labels) {
+        expect(
+          tester.widget<SelectionCard>(card(option)).selected,
+          option == label,
+        );
       }
     }
 
@@ -346,7 +404,7 @@ void main() {
     expect(find.text('Also open to walking'), findsNothing);
   });
 
-  for (final mode in ['Driving', 'Grab / E-hailing', 'Transit']) {
+  for (final mode in ['Driving', 'Grab / E-hailing']) {
     testWidgets('$mode unlocks budget after its required inputs', (
       tester,
     ) async {
@@ -363,38 +421,9 @@ void main() {
       expect(budget.hitTestable(), findsNothing);
 
       await _choose(tester, mode);
-      if (mode == 'Transit') {
-        await _reveal(tester, budget);
-        expect(budget.hitTestable(), findsNothing);
-        final estimate = find.byType(TextFormField);
-        await _reveal(tester, estimate);
-        expect(
-          find.text(
-            'Enter 1–240 minutes, including walking, waiting and transfers.',
-          ),
-          findsOneWidget,
-        );
-        await tester.enterText(estimate, '241');
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Enter a whole number from 1 to 240.'),
-          findsOneWidget,
-        );
-        final continueButton = find.widgetWithText(
-          TextButton,
-          'Continue to budget & dining',
-        );
-        expect(tester.widget<TextButton>(continueButton).onPressed, isNull);
-        await tester.enterText(estimate, '25');
-        await tester.pumpAndSettle();
-        expect(find.text('Enter a whole number from 1 to 240.'), findsNothing);
-        FocusManager.instance.primaryFocus?.unfocus();
-        await tester.pumpAndSettle();
-      }
-
       await _reveal(tester, budget);
       expect(budget.hitTestable(), findsNothing);
-      await _choose(tester, 'Continue to budget & dining');
+      await _choose(tester, 'Continue to budget');
       await _reveal(tester, budget);
       expect(budget.hitTestable(), findsOneWidget);
       await tester.tap(budget);
@@ -433,16 +462,8 @@ void main() {
       await _choose(tester, 'Standard');
       await _choose(tester, 'Continue');
       await _choose(tester, 'Driving');
-      if (scale == 2.0) {
-        await _choose(tester, 'Transit');
-        final estimate = find.byType(TextFormField);
-        await _reveal(tester, estimate);
-        await tester.enterText(estimate, '25');
-        FocusManager.instance.primaryFocus?.unfocus();
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      }
-      await _choose(tester, 'Continue to budget & dining');
+      expect(find.text('Transit'), findsNothing);
+      await _choose(tester, 'Continue to budget');
       await _choose(tester, 'High');
       await tester.pumpAndSettle();
       await _choose(tester, 'Continue to highlights & interests');
@@ -452,10 +473,10 @@ void main() {
       await tester.pumpAndSettle();
       for (final label in [
         'Trip basics',
-        'Who & pace',
+        'Travel pace',
         'Your daily pace',
         'Getting around',
-        'Budget & dining',
+        'Budget',
         'Highlights & interests',
         'Generate My Itinerary',
       ]) {
@@ -520,7 +541,7 @@ void main() {
     final modeNote = find.text('Explore further by car or e-hailing.');
     await _reveal(tester, modeNote);
     expect(modeNote, findsOneWidget);
-    await _choose(tester, 'Continue to budget & dining');
+    await _choose(tester, 'Continue to budget');
 
     await _reveal(tester, find.text('High'));
     await tester.tap(find.text('High'));
@@ -585,32 +606,61 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(readyPage, findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('planner_draft_v1_guest'), isFalse);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _choose(tester, 'Discard');
+    expect(readyPage, findsNothing);
+    expect(find.text('0 of 5 sections completed'), findsOneWidget);
+    expect(find.text('Select Destination'), findsOneWidget);
+    expect(find.text('Select travel dates'), findsOneWidget);
+    expect(
+      tester.state<ScrollableState>(_plannerScrollable).position.pixels,
+      0,
+    );
+    final clearedGenerate = find.widgetWithText(
+      FilledButton,
+      'Generate My Itinerary',
+    );
+    await _reveal(tester, clearedGenerate);
+    expect(tester.widget<FilledButton>(clearedGenerate).onPressed, isNull);
   });
 
-  testWidgets('Generate keeps the existing unsupported transit validation', (
-    tester,
-  ) async {
+  testWidgets('old Transit drafts require a new travel mode', (tester) async {
     final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day + 2);
     await _openPlanner(
       tester,
-      enableTestingBypass: true,
-      initialDestination: 'Kuala Lumpur',
-      initialTravelDates: DateTimeRange(
-        start: DateTime(now.year, now.month, now.day + 2),
-        end: DateTime(now.year, now.month, now.day + 5),
-      ),
-      initialDailyStartTime: const TimeOfDay(hour: 8, minute: 0),
-      initialDailyEndTime: const TimeOfDay(hour: 22, minute: 0),
-      initialBudgetCategory: 'Medium',
-      initialTravelMode: 'Public Transport',
-      initialInterests: const {'Food', 'Culture'},
+      initialPreferences: {
+        'planner_draft_v1_guest': jsonEncode({
+          'destination': 'Johor',
+          'startDate': start.toIso8601String(),
+          'endDate': start.toIso8601String(),
+          'destinationConfirmed': true,
+          'datesConfirmed': true,
+          'travelMode': 'Public Transport',
+        }),
+      },
     );
-    _scrollToTop(tester);
+    await tester.tap(find.byKey(const ValueKey('plan-prompt-continue-btn')));
     await tester.pumpAndSettle();
-    await _reveal(tester, find.text('Generate My Itinerary'));
-    await tester.tap(find.text('Generate My Itinerary'));
-    await tester.pumpAndSettle();
-    expect(find.text(TripPreferencesService.m8UnsupportedMode), findsOneWidget);
+    expect(find.text('Johor'), findsOneWidget);
+
+    await _choose(tester, 'Continue to travel pace');
+    await _choose(tester, 'Continue to daily hours');
+    await _choose(tester, 'Standard');
+    await _choose(tester, 'Continue');
+    expect(find.text('Transit'), findsNothing);
+    expect(find.text('Minutes between stops'), findsNothing);
+    expect(find.text('Continue to budget'), findsNothing);
+
+    await _choose(tester, 'Grab / E-hailing');
+    await _choose(tester, 'Continue to budget');
+    final budget = find.text('Medium');
+    await _reveal(tester, budget);
+    expect(budget.hitTestable(), findsOneWidget);
   });
 
   testWidgets('Planner starts with empty/clean slate defaults', (tester) async {
@@ -684,7 +734,7 @@ void main() {
       final hours = find.text('Standard');
       await _reveal(tester, hours);
       expect(hours.hitTestable(), findsNothing);
-      await _choose(tester, 'Continue to traveler & pace');
+      await _choose(tester, 'Continue to travel pace');
       expect(basicsBorderWidth(), 1);
       await _reveal(tester, hours);
       expect(hours.hitTestable(), findsNothing);
@@ -703,10 +753,19 @@ void main() {
       await tester.tap(find.text('Driving'));
       await tester.pumpAndSettle();
 
-      await _choose(tester, 'Continue to budget & dining');
+      await _choose(tester, 'Continue to budget');
+
+      double sectionBorderWidth(String title) {
+        final section = find.ancestor(
+          of: find.text(title),
+          matching: find.byType(AnimatedContainer),
+        );
+        final container = tester.widget<AnimatedContainer>(section.first);
+        return (container.decoration! as BoxDecoration).border!.top.width;
+      }
 
       // Budget is now illuminated
-      expect(find.text('Next'), findsOneWidget);
+      expect(sectionBorderWidth('Budget'), 2);
 
       // Step 5: Choose a budget to unlock Interests
       await _reveal(tester, find.text('Medium'));
@@ -716,7 +775,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Interests is now illuminated
-      expect(find.text('Next'), findsOneWidget);
+      expect(sectionBorderWidth('Budget'), 1);
+      expect(sectionBorderWidth('Highlights & interests'), 2);
 
       // Step 6: Choose Interest and tap Continue -> lights up Generate button
       await _reveal(tester, find.text('Food'));
@@ -724,17 +784,18 @@ void main() {
       await tester.pumpAndSettle();
       await _choose(tester, 'Continue');
 
-      // All previous card badges are off
+      // All previous card borders return to resting width
+      expect(sectionBorderWidth('Highlights & interests'), 1);
       expect(find.text('Next'), findsNothing);
       expect(find.text('Select'), findsNothing);
 
       // Tapping on an earlier card (e.g. Daily Budget) re-illuminates it
       _scrollToTop(tester);
       await tester.pumpAndSettle();
-      await _reveal(tester, find.text('Budget & dining'));
-      await tester.tap(find.text('Budget & dining'));
+      await _reveal(tester, find.text('Budget'));
+      await tester.tap(find.text('Budget'));
       await tester.pumpAndSettle();
-      expect(find.text('Next'), findsOneWidget);
+      expect(sectionBorderWidth('Budget'), 2);
     },
   );
 
@@ -809,6 +870,8 @@ void main() {
       expect(startOverBtn, findsOneWidget);
 
       // Tap header Start Over button -> shows confirmation dialog
+      await tester.ensureVisible(startOverBtn);
+      await tester.pumpAndSettle();
       await tester.tap(startOverBtn);
       await tester.pumpAndSettle();
 
@@ -821,6 +884,41 @@ void main() {
       // Form is reset
       expect(find.text('Select Destination'), findsOneWidget);
       expect(find.text('Select travel dates'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'start over clears scan-selected places from the plan and store',
+    (tester) async {
+      ScanPlanPlacesStore.resetForTesting();
+      addTearDown(ScanPlanPlacesStore.resetForTesting);
+      SharedPreferences.setMockInitialValues({});
+      const testUserId = 'planner-scan-reset-test';
+      final store = ScanPlanPlacesStore(testUserId);
+      await store.add(
+        const Attraction(
+          xid: 'scan_petronas',
+          name: 'Petronas Twin Towers',
+          latitude: 3.1579,
+          longitude: 101.7123,
+          category: 'Sights, Landmark, Architecture',
+        ),
+      );
+
+      await _openPlanner(tester, userId: testUserId, promptOnLaunch: true);
+
+      expect(find.text('Petronas Twin Towers'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('plan-prompt-redo-btn')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('plan-prompt-redo-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Petronas Twin Towers'), findsNothing);
+      expect(find.text('Places selected for your plan'), findsNothing);
+      expect(store.places, isEmpty);
     },
   );
 
@@ -880,6 +978,50 @@ void main() {
       expect(find.text('Previous Trip Plan'), findsNothing);
     },
   );
+
+  testWidgets(
+    'multi-city option shows 4+ days recommendation and confirms on short trips',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final now = DateTime.now();
+      await _openPlanner(
+        tester,
+        enableTestingBypass: true,
+        initialTravelDates: DateTimeRange(
+          start: now.add(const Duration(days: 1)),
+          end: now.add(const Duration(days: 2)),
+        ),
+      );
+
+      await tester.tap(find.text('Select Destination'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('plan-multi-city-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Select 2 or more states to build your route'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Johor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kedah'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('multi-city-proceed-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Short trip for multi-city?'), findsOneWidget);
+
+      // Tapping Pick a single state returns to the destination list.
+      await tester.tap(
+        find.byKey(const ValueKey('multi-city-short-cancel-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Johor'), findsOneWidget);
+    },
+  );
 }
 
 Future<void> _unlockSchedule(
@@ -923,7 +1065,7 @@ Future<void> _unlockSchedule(
     ),
   );
   await tester.pumpAndSettle();
-  await _choose(tester, 'Continue to traveler & pace');
+  await _choose(tester, 'Continue to travel pace');
   await _choose(tester, 'Continue to daily hours');
 }
 
@@ -977,8 +1119,9 @@ Future<void> _openPlanner(
   String? initialBudgetCategory,
   String? initialTravelMode,
   GooglePlacesService? startingPointPlaces,
+  Map<String, Object> initialPreferences = const {},
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(initialPreferences);
   tester.view.physicalSize = Size(width, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);

@@ -1986,23 +1986,6 @@ class _CommunityComposerState extends State<CommunityComposer> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _topic,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: communityText(context, 'Topic', '分类', 'Topik'),
-                    prefixIcon: const Icon(Icons.label_outline),
-                    border: const OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final topic in CommunityService.topics)
-                      DropdownMenuItem(value: topic, child: Text(topic)),
-                  ],
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _topic = value!),
-                ),
-                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,

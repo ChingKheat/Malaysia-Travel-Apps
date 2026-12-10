@@ -302,15 +302,20 @@ class SchedulingEngine {
           continue;
         }
         final origin = preferences.dailyOrigin;
-        final previous =
-            selected.lastOrNull ??
-            (origin != null && origin.latitude != 0 && origin.longitude != 0
-                ? origin
-                : null);
+        final hasOrigin =
+            origin != null && origin.latitude != 0 && origin.longitude != 0;
+        final previous = selected.lastOrNull ?? (hasOrigin ? origin : null);
         var leg = previous == null
             ? const TravelLeg(0, 0)
             : legFor(previous, stop, preferences, legs);
-        final walking = previous == null
+        final originIsFar =
+            hasOrigin &&
+            selected.isEmpty &&
+            leg.distanceKm > 60.0;
+        if (originIsFar) {
+          leg = const TravelLeg(0, 0);
+        }
+        final walking = previous == null || originIsFar
             ? null
             : walkingLegs['${identity(previous)}>${identity(stop)}'];
         var mode = primaryMode;
@@ -324,7 +329,14 @@ class SchedulingEngine {
           mode = 'Walking';
         }
         final cost = stop.estimatedCost + transportCost(leg, mode);
-        if (cost > remaining) continue;
+        final returnLeg = preferences.returnToStartingPoint && hasOrigin
+            ? legFor(stop, origin, preferences, legs)
+            : null;
+        final returnCost =
+            returnLeg != null && returnLeg.distanceKm <= 60.0
+            ? transportCost(returnLeg, primaryMode)
+            : 0.0;
+        if (cost + returnCost > remaining) continue;
         final earliest = fit(stop, date, now + leg.minutes, end);
         if (earliest == null) continue;
         // Keep the first visit early. Aim subsequent visits at late morning,

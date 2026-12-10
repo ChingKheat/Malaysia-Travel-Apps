@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smart_travel_planner/features/auth/services/auth_service.dart';
+import 'package:smart_travel_planner/features/places/services/place_wishlist_store.dart';
 import 'package:smart_travel_planner/shared/models/travel_stop.dart';
 import 'package:smart_travel_planner/features/itinerary/models/itinerary_models.dart';
 import 'package:smart_travel_planner/features/places/models/google_place_details.dart';
@@ -420,49 +423,102 @@ void main() {
     expect(await places.fetchDetails('ChIJ123'), isNull);
     expect(count, 1);
   });
-  testWidgets(
-    'Place details use API fields while preserving the user schedule',
-    (tester) async {
-      final places = service((_) async {
-        final data = fixture()..remove('photos');
-        data['regularOpeningHours'] = {
-          'weekdayDescriptions': [
-            'Monday: 10:00 AM - 6:00 PM',
-            'Tuesday: 10:00 AM - 6:00 PM',
-          ],
-        };
-        return http.Response(
-          jsonEncode(data),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: PlaceDetailPage(
-            stop: TravelStop.fromJson({
-              'place_id': 'ChIJ123',
-              'time': '09:00 AM - 10:30 AM',
-              'duration': '90 min',
-            }),
-            visitDate: DateTime(2026, 11, 17),
-            placesService: places,
+  testWidgets('Place details use API fields while preserving the user schedule', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final auth = AuthService();
+    await tester.runAsync(auth.loginAsGuest);
+    final wishlist = PlaceWishlistStore(auth.currentUser!.uid);
+    addTearDown(auth.logout);
+    await tester.binding.setSurfaceSize(const Size(360, 1150));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final places = service((request) async {
+      final body = jsonDecode(request.body) as Map;
+      if (body['operation'] == 'photo') {
+        return http.Response.bytes(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4AWP4DwQACfsD/fteaysAAAAASUVORK5CYII=',
           ),
-        ),
+          200,
+          headers: {'content-type': 'image/png'},
+        );
+      }
+      final data = fixture();
+      (data['photos'] as List).add({'name': 'places/ChIJ123/photos/other'});
+      data['regularOpeningHours'] = {
+        'weekdayDescriptions': [
+          'Monday: 10:00 AM - 6:00 PM',
+          'Tuesday: 10:00 AM - 6:00 PM',
+        ],
+      };
+      return http.Response(
+        jsonEncode(data),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
       );
-      await tester.pumpAndSettle();
-      expect(find.text('Address from Google'), findsOneWidget);
-      expect(find.text('Rating unavailable'), findsNothing);
-      expect(find.text('09:00 AM - 10:30 AM'), findsOneWidget);
-      expect(find.text('4.2'), findsOneWidget);
-      expect(find.text('0 reviews'), findsOneWidget);
-      expect(find.text('Tuesday: 10:00 AM - 6:00 PM'), findsOneWidget);
-      expect(find.text('Monday: 10:00 AM - 6:00 PM'), findsNothing);
-      await tester.tap(find.text('Opening hours'));
-      await tester.pumpAndSettle();
-      expect(find.text('Monday: 10:00 AM - 6:00 PM'), findsOneWidget);
-    },
-  );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.4)),
+          child: child!,
+        ),
+        home: PlaceDetailPage(
+          stop: TravelStop.fromJson({
+            'place_id': 'ChIJ123',
+            'time': '09:00 AM - 10:30 AM',
+            'duration': '90 min',
+            'travel_minutes': 7,
+          }),
+          visitDate: DateTime(2026, 11, 17),
+          placesService: places,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final name = find.text('Google museum');
+    final maps = find.widgetWithText(FilledButton, 'Open in Maps');
+    final schedule = find.text('09:00 AM - 10:30 AM');
+    final photo = find.byType(GooglePlaceImage).first;
+    expect(name, findsOneWidget);
+    expect(maps, findsOneWidget);
+    expect(tester.getTopLeft(photo).dy, lessThan(tester.getTopLeft(name).dy));
+    expect(find.textContaining('Original photographer'), findsOneWidget);
+    expect(find.text('Place Details'), findsOneWidget);
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Website'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'Saved'), findsOneWidget);
+    expect((await wishlist.load()).single.xid, 'google_ChIJ123');
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Saved'));
+    await tester.pumpAndSettle();
+    expect(await wishlist.load(), isEmpty);
+    await tester.drag(find.byType(PageView), const Offset(-280, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(tester.getTopLeft(name).dy, lessThan(tester.getTopLeft(maps).dy));
+    expect(
+      tester.getTopLeft(maps).dy,
+      lessThan(tester.getTopLeft(schedule).dy),
+    );
+    expect(find.text('Address from Google'), findsOneWidget);
+    expect(find.text('Scheduled visit'), findsOneWidget);
+    expect(find.textContaining('Travel Time · 7 min'), findsOneWidget);
+    expect(find.text('Rating unavailable'), findsNothing);
+    expect(find.text('09:00 AM - 10:30 AM'), findsOneWidget);
+    expect(find.text('4.2'), findsOneWidget);
+    expect(find.text('0 reviews'), findsOneWidget);
+    expect(find.text('Tuesday: 10:00 AM - 6:00 PM'), findsOneWidget);
+    expect(find.text('Monday: 10:00 AM - 6:00 PM'), findsNothing);
+    await tester.tap(find.text('Opening hours'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monday: 10:00 AM - 6:00 PM'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'Expired photo refreshes once and shows the new photograph attribution',
     (tester) async {

@@ -32,6 +32,8 @@ class TravelShell extends StatefulWidget {
 class _TravelShellState extends State<TravelShell> with WidgetsBindingObserver {
   Timer? _syncTimer;
   final DestinationSpotlightStore _spotlightStore = DestinationSpotlightStore();
+  final PlannerLeaveController _plannerLeaveController =
+      PlannerLeaveController();
   @override
   void initState() {
     super.initState();
@@ -113,7 +115,11 @@ class _TravelShellState extends State<TravelShell> with WidgetsBindingObserver {
     'AI help, translation & weather',
   ];
 
-  void _goToTab(int index) {
+  Future<void> _goToTab(int index) async {
+    if (_selectedIndex == 3 && !_myTripsOpen && index != 3) {
+      final canLeave = await _plannerLeaveController.confirmLeave();
+      if (!canLeave || !mounted) return;
+    }
     setState(() {
       _selectedIndex = index;
       _myTripsOpen = false;
@@ -176,6 +182,7 @@ class _TravelShellState extends State<TravelShell> with WidgetsBindingObserver {
       PlannerPage(
         key: ValueKey('planner:${AuthService().currentUser?.uid ?? 'guest'}'),
         userId: AuthService().currentUser?.uid ?? 'guest',
+        leaveController: _plannerLeaveController,
         onItineraryReady: _openMyTrips,
         onMyTripsTap: _openMyTrips,
         onContinueExisting: () => _goToTab(3),
@@ -218,7 +225,7 @@ class _TravelShellState extends State<TravelShell> with WidgetsBindingObserver {
                     child: ListenableBuilder(
                       listenable: LocationService(),
                       builder: (context, _) => AppHeader(
-                        onMyTripsTap: _openMyTrips,
+                        onMyTripsTap: _openTripSelection,
                         title: _tabTitles[_selectedIndex],
                         subtitle: _selectedIndex == 0
                             ? LocationService().destinationState

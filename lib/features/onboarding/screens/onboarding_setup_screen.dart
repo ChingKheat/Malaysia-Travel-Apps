@@ -28,7 +28,6 @@ class OnboardingSetupScreen extends StatefulWidget {
 
 class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
   final PageController _pageController = PageController();
-  final ScrollController _step3ScrollController = ScrollController();
   int _currentPage = 0;
 
   // Step 1: Language selection (en, ms, zh)
@@ -40,7 +39,6 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
 
   // Step 3: Terms agreement
   bool _agreedToTerms = false;
-  bool _showTermsWarning = false;
 
   LanguageController get _effectiveLanguageController =>
       widget.languageController ?? LanguageController.instance;
@@ -56,7 +54,6 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
   @override
   void dispose() {
     _pageController.dispose();
-    _step3ScrollController.dispose();
     super.dispose();
   }
 
@@ -179,29 +176,8 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
     }
   }
 
-  void _handleManualLocation() {
-    setState(() => _locationGranted = false);
-    OnboardingService.instance.setLocationGranted(false);
-    LocationService().updateLocation(
-      const LatLng(3.1390, 101.6869),
-      'Kuala Lumpur City Centre',
-      isRealGps: false,
-    );
-    _nextPage();
-  }
-
   Future<void> _handleFinishOnboarding() async {
-    if (!_agreedToTerms) {
-      setState(() => _showTermsWarning = true);
-      if (_step3ScrollController.hasClients) {
-        _step3ScrollController.animateTo(
-          _step3ScrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-      return;
-    }
+    if (!_agreedToTerms) return;
 
     await OnboardingService.instance.completeOnboarding();
     widget.onCompleted?.call();
@@ -621,22 +597,6 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                     ),
             ),
           ),
-          const SizedBox(height: 12),
-          // Browse manually button
-          Center(
-            child: TextButton(
-              key: const ValueKey('manual-location-button'),
-              onPressed: _handleManualLocation,
-              child: Text(
-                strings.step2ManualBtn,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF8E929A),
-                  fontSize: 13.5,
-                ),
-              ),
-            ),
-          ),
           const SizedBox(height: 16),
         ],
       ),
@@ -646,7 +606,6 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
   // --- STEP 3: TERMS & PRIVACY ---
   Widget _buildStep3Terms(BuildContext context, _OnboardingStrings strings) {
     return SingleChildScrollView(
-      controller: _step3ScrollController,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -745,7 +704,6 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
             onTap: () {
               setState(() {
                 _agreedToTerms = !_agreedToTerms;
-                if (_agreedToTerms) _showTermsWarning = false;
               });
             },
             behavior: HitTestBehavior.opaque,
@@ -753,19 +711,15 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
               duration: const Duration(milliseconds: 200),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: _showTermsWarning && !_agreedToTerms
-                    ? const Color(0xFF2B1414)
-                    : (_agreedToTerms
-                          ? const Color(0xFF221C14)
-                          : const Color(0xFF191A1E)),
+                color: _agreedToTerms
+                    ? const Color(0xFF221C14)
+                    : const Color(0xFF191A1E),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: _showTermsWarning && !_agreedToTerms
-                      ? const Color(0xFFEF4444)
-                      : (_agreedToTerms
-                            ? const Color(0xFFE5A645)
-                            : const Color(0xFF3B3E48)),
-                  width: (_agreedToTerms || _showTermsWarning) ? 1.5 : 1.2,
+                  color: _agreedToTerms
+                      ? const Color(0xFFE5A645)
+                      : const Color(0xFF3B3E48),
+                  width: _agreedToTerms ? 1.5 : 1.2,
                 ),
               ),
               child: Row(
@@ -779,11 +733,9 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
                           ? const Color(0xFFE5A645)
                           : const Color(0xFF23252B),
                       border: Border.all(
-                        color: _showTermsWarning && !_agreedToTerms
-                            ? const Color(0xFFEF4444)
-                            : (_agreedToTerms
-                                  ? const Color(0xFFE5A645)
-                                  : const Color(0xFF8E929A)),
+                        color: _agreedToTerms
+                            ? const Color(0xFFE5A645)
+                            : const Color(0xFF8E929A),
                         width: 1.5,
                       ),
                     ),
@@ -830,31 +782,6 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
               ),
             ),
           ),
-          if (_showTermsWarning && !_agreedToTerms) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.info_outline,
-                    color: Color(0xFFEF4444),
-                    size: 16,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      strings.step3Warning,
-                      style: const TextStyle(
-                        color: Color(0xFFEF4444),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
           const SizedBox(height: 16),
         ],
       ),
@@ -963,6 +890,7 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
   // --- BOTTOM CTA BUTTON ---
   Widget _buildBottomCTA(BuildContext context, _OnboardingStrings strings) {
     final isLastStep = _currentPage == 2;
+    final canContinue = !isLastStep || _agreedToTerms;
     final buttonLabel = isLastStep
         ? strings.ctaAcceptAndContinue
         : strings.ctaContinue;
@@ -977,12 +905,16 @@ class _OnboardingSetupScreenState extends State<OnboardingSetupScreen> {
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFFE5A645),
             foregroundColor: const Color(0xFF141416),
+            disabledBackgroundColor: const Color(0xFF23252B),
+            disabledForegroundColor: const Color(0xFF9E9FA6),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
             elevation: 0,
           ),
-          onPressed: isLastStep ? _handleFinishOnboarding : _nextPage,
+          onPressed: canContinue
+              ? (isLastStep ? _handleFinishOnboarding : _nextPage)
+              : null,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -1021,7 +953,6 @@ class _OnboardingStrings {
   final String step2WhyDesc;
   final String step2AllowBtn;
   final String step2GrantedBtn;
-  final String step2ManualBtn;
   final String step3Badge;
   final String step3Heading;
   final String step3SummaryTitle;
@@ -1031,11 +962,8 @@ class _OnboardingStrings {
   final String step3Terms;
   final String step3And;
   final String step3Privacy;
-  final String step3Warning;
-  final String step3SnackBarNotice;
   final String ctaContinue;
   final String ctaAcceptAndContinue;
-  final String ctaAgreeCheckboxAction;
 
   const _OnboardingStrings({
     required this.stepOfThree,
@@ -1051,7 +979,6 @@ class _OnboardingStrings {
     required this.step2WhyDesc,
     required this.step2AllowBtn,
     required this.step2GrantedBtn,
-    required this.step2ManualBtn,
     required this.step3Badge,
     required this.step3Heading,
     required this.step3SummaryTitle,
@@ -1061,11 +988,8 @@ class _OnboardingStrings {
     required this.step3Terms,
     required this.step3And,
     required this.step3Privacy,
-    required this.step3Warning,
-    required this.step3SnackBarNotice,
     required this.ctaContinue,
     required this.ctaAcceptAndContinue,
-    required this.ctaAgreeCheckboxAction,
   });
 
   factory _OnboardingStrings.of(String langCode) {
@@ -1085,7 +1009,6 @@ class _OnboardingStrings {
           step2WhyDesc: '提高建筑立面扫描精度，推荐步行范围内的景点和餐厅，并估算交通时间。',
           step2AllowBtn: '允许获取位置信息',
           step2GrantedBtn: '已获得位置权限 ✓',
-          step2ManualBtn: '暂不开启 · 手动浏览吉隆坡',
           step3Badge: '第 3 步 · 条款与隐私',
           step3Heading: '您的隐私与\n旅行服务条款',
           step3SummaryTitle: 'Citylore 条款摘要',
@@ -1095,11 +1018,8 @@ class _OnboardingStrings {
           step3Terms: '服务条款',
           step3And: ' 与 ',
           step3Privacy: '隐私政策',
-          step3Warning: '请同意条款与条件以继续',
-          step3SnackBarNotice: '请在上方勾选同意服务条款与隐私政策',
           ctaContinue: '继续',
           ctaAcceptAndContinue: '接受并继续',
-          ctaAgreeCheckboxAction: '勾选并继续',
         );
       case 'ms':
         return const _OnboardingStrings(
@@ -1118,7 +1038,6 @@ class _OnboardingStrings {
               'Meningkatkan ketepatan imbasan fasad, mencadangkan tarikan dan restoran dalam jarak berjalan kaki, dan menganggarkan masa transit.',
           step2AllowBtn: 'Benarkan Akses Lokasi',
           step2GrantedBtn: 'Akses Lokasi Diberikan ✓',
-          step2ManualBtn: 'Bukan sekarang · Layari Kuala Lumpur secara manual',
           step3Badge: 'Langkah 3 · Terma & Privasi',
           step3Heading: 'Privasi & terma\nperjalanan anda',
           step3SummaryTitle: 'Ringkasan Terma Citylore',
@@ -1129,12 +1048,8 @@ class _OnboardingStrings {
           step3Terms: 'Terma & Syarat',
           step3And: ' serta ',
           step3Privacy: 'Dasar Privasi',
-          step3Warning: 'Sila setujui Terma & Syarat untuk meneruskan',
-          step3SnackBarNotice:
-              'Sila tandakan kotak di atas untuk bersetuju dengan terma',
           ctaContinue: 'Teruskan',
           ctaAcceptAndContinue: 'Terima & Teruskan',
-          ctaAgreeCheckboxAction: 'Setuju & Teruskan',
         );
       case 'en':
       default:
@@ -1154,7 +1069,6 @@ class _OnboardingStrings {
               'Improves facade scan accuracy, recommends nearby attractions and restaurants within walking distance, and estimates transit times.',
           step2AllowBtn: 'Allow Location Access',
           step2GrantedBtn: 'Location Access Granted ✓',
-          step2ManualBtn: 'Not now · Browse Kuala Lumpur manually',
           step3Badge: 'Step 3 · Terms & Privacy',
           step3Heading: 'Your privacy\n& travel terms',
           step3SummaryTitle: 'Summary of Citylore Terms',
@@ -1165,12 +1079,8 @@ class _OnboardingStrings {
           step3Terms: 'Terms & Conditions',
           step3And: ' and ',
           step3Privacy: 'Privacy Policy',
-          step3Warning: 'Please agree to the Terms & Conditions to proceed',
-          step3SnackBarNotice:
-              'Please check the box above to agree to the terms',
           ctaContinue: 'Continue',
           ctaAcceptAndContinue: 'Accept & Continue',
-          ctaAgreeCheckboxAction: 'Agree & Continue',
         );
     }
   }

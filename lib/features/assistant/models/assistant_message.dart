@@ -1,25 +1,15 @@
+import 'package:smart_travel_planner/shared/models/attraction.dart';
+
 class AssistantPlaceSuggestion {
   const AssistantPlaceSuggestion({
-    required this.name,
-    required this.category,
-    this.rating,
+    required this.attraction,
     this.location = '',
-    this.description = '',
     this.catalogDetails,
-    this.photoUrl,
-    this.isIndoor = true,
-    this.placeId,
   });
 
-  final String name;
-  final String category;
-  final double? rating;
+  final Attraction attraction;
   final String location;
-  final String description;
   final String? catalogDetails;
-  final String? photoUrl;
-  final bool isIndoor;
-  final String? placeId;
 }
 
 class AssistantWeatherAlert {
